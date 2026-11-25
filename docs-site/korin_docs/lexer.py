@@ -94,6 +94,8 @@ class KorinLexer(RegexLexer):
                 bygroups(Name.Namespace, Punctuation, Name.Function, Punctuation),
                 "call-args",
             ),
+            # An environment value in a condition: `env.API_URL`.
+            (r"(env)(\.)(" + IDENT + r")", bygroups(Name.Builtin, Punctuation, Name.Variable)),
             (r"(define)([ ]+)(" + IDENT + r")", bygroups(Keyword, Whitespace, Name.Function)),
             (r"(korin)([ ]+)(\d+)", bygroups(Keyword, Whitespace, Number.Integer)),
             (r"\b(" + "|".join(KEYWORDS) + r")\b", Keyword),
