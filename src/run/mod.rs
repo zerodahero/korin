@@ -4271,10 +4271,16 @@ impl<'p> Runner<'p> {
             )));
         }
         let pad = self.pad();
+        // The `$` hangs in the gutter: the command's rows move two columns left, so its text
+        // lines up with the output under it. The `↳` notes keep the pad.
+        let hang = &pad[..pad.len().saturating_sub(2)];
         let head = head
             .iter()
-            .flat_map(|h| h.split('\n'))
-            .map(|line| format!("{pad}{line}"))
+            .enumerate()
+            .flat_map(|(i, h)| {
+                let indent = if i == 0 { hang } else { pad };
+                h.split('\n').map(move |line| format!("{indent}{line}"))
+            })
             .collect::<Vec<_>>()
             .join("\n");
         // A live view builds the command's block while it runs, and shows it in the live

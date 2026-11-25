@@ -251,7 +251,8 @@ terminal, is drawn only in a live terminal view, and is erased when the stage en
 ### Run log
 
 What a run leaves in the terminal's scrollback, written like a shell session: a `$` line for
-each command, its output, `↳` notes under it, and `#` lines for korin's own events.
+each command, its output, `↳` notes under it, and `#` lines for korin's own events. The `$`
+hangs two columns left of the stage's indent, so the command lines up with its output.
 
 - UI label: run log
 - Avoid: transcript (the docs site's saved runs), output (a command's own stdout and stderr)

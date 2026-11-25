@@ -670,7 +670,7 @@ fn a_gate_leaves_one_line_in_the_run_log() {
     assert_eq!(s.wait(), 0, "{}", s.text());
     let screen = s.screen();
     assert!(
-        screen.contains(" approved ━━\n  $ echo first\n  first"),
+        screen.contains(" approved ━━\n$ echo first\n  first"),
         "{screen}"
     );
     assert!(screen.contains("━━ 2/2 b ━"), "{screen}");
@@ -710,7 +710,7 @@ fn a_gate_taller_than_the_terminal_scrolls() {
     s.answer("y");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let screen = s.screen();
-    assert!(screen.contains("  $ echo line-60\n  line-60"), "{screen}");
+    assert!(screen.contains("$ echo line-60\n  line-60"), "{screen}");
     assert!(!screen.contains("lines below"), "{screen}");
 }
 
@@ -838,17 +838,14 @@ fn the_dollar_and_the_tag_take_the_color_of_the_exit() {
     assert_eq!(s.wait(), 1, "{}", s.text());
     let screen = s.screen();
     // Exit 0 gets no tag; the green `$` says it.
-    assert!(screen.contains("  $ ok\n  fine\n"), "{screen}");
+    assert!(screen.contains("$ ok\n  fine\n"), "{screen}");
     assert!(
-        screen.contains("  $ gone\n  nope  · exit 1 (expected)\n"),
+        screen.contains("$ gone\n  nope  · exit 1 (expected)\n"),
         "{screen}"
     );
     // No output: the tag ends the `$` line.
-    assert!(screen.contains("  $ quiet\n"), "{screen}");
-    assert!(
-        screen.contains("  $ bad\n  broken  · exit 22\n"),
-        "{screen}"
-    );
+    assert!(screen.contains("$ quiet\n"), "{screen}");
+    assert!(screen.contains("$ bad\n  broken  · exit 22\n"), "{screen}");
     let raw = s.raw();
     let green = "\x1b[1;38;2;37;190;106m$";
     let warn = "\x1b[38;2;190;149;255m$";
@@ -871,7 +868,7 @@ fn a_long_output_folds_on_success_and_stays_full_on_failure() {
     let screen = s.screen();
     // Success folds to its first lines, and says where the rest is.
     assert!(
-        screen.contains("  $ many\n  1\n  2\n  3\n  4\n    ↳ +36 lines · ./.korin/runs/"),
+        screen.contains("$ many\n  1\n  2\n  3\n  4\n    ↳ +36 lines · ./.korin/runs/"),
         "{screen}"
     );
     assert!(!screen.contains("\n  40\n"), "{screen}");
@@ -1010,7 +1007,7 @@ fn a_poll_shows_one_line_per_try_and_the_matching_try_in_full() {
     // Only the matching try prints its commands, both of them, in order.
     assert_eq!(screen.matches("$ tick").count(), 1, "{screen}");
     let tick = screen
-        .find("  $ tick\n  n=3")
+        .find("$ tick\n  n=3")
         .unwrap_or_else(|| panic!("{screen}"));
     let second = screen
         .find("$ echo second")
@@ -1052,7 +1049,7 @@ fn a_nested_poll_lands_inside_the_outer_try() {
         .unwrap_or_else(|| panic!("{screen}"));
     assert!(outer_line < inner_line, "{screen}");
     assert_eq!(screen.matches("$ inner").count(), 1, "{screen}");
-    assert!(screen.contains("  $ outer\n  n=2"), "{screen}");
+    assert!(screen.contains("$ outer\n  n=2"), "{screen}");
 }
 
 #[test]
@@ -1075,9 +1072,9 @@ fn ctrl_c_during_a_try_keeps_that_try_in_full() {
     let _ = s.wait();
     let screen = s.screen();
     // The successful long command of the stopped try shows in full, not folded.
-    assert!(screen.contains("  $ long\n  1\n  2\n"), "{screen}");
+    assert!(screen.contains("$ long\n  1\n  2\n"), "{screen}");
     assert!(screen.contains("\n  40\n"), "{screen}");
-    assert!(screen.contains("  $ slow\n  waiting-now"), "{screen}");
+    assert!(screen.contains("$ slow\n  waiting-now"), "{screen}");
     assert!(screen.contains("✗ try 1 stopped:"), "{screen}");
 }
 
@@ -1099,7 +1096,7 @@ fn ctrl_c_while_waiting_shows_the_last_try_in_full() {
         .find("↻ last try (try 1), in full:")
         .unwrap_or_else(|| panic!("{screen}"));
     let rest = &screen[replay..];
-    assert!(rest.contains("  $ long\n  1\n  2\n"), "{screen}");
+    assert!(rest.contains("$ long\n  1\n  2\n"), "{screen}");
     assert!(rest.contains("\n  40\n"), "{screen}");
     assert!(
         rest.contains("✗ poll stopped: interrupted with Ctrl-C"),
@@ -1159,7 +1156,7 @@ fn a_fail_condition_and_a_deadline_leave_their_try() {
     assert_eq!(s.wait(), 1, "{}", s.text());
     let screen = s.screen();
     assert!(screen.contains("↻ try 1 · 0s  n = 1"), "{screen}");
-    assert!(screen.contains("  $ tick\n  n=2"), "{screen}");
+    assert!(screen.contains("$ tick\n  n=2"), "{screen}");
     assert!(
         screen.contains("✗ try 2 stopped: poll at step 1.1 hit its failure condition"),
         "{screen}"
@@ -1177,7 +1174,7 @@ fn a_fail_condition_and_a_deadline_leave_their_try() {
     assert_eq!(s.wait(), 1, "{}", s.text());
     let screen = s.screen();
     assert!(screen.contains("↻ last try (try 2), in full:"), "{screen}");
-    assert!(screen.contains("  $ tick\n  n=2"), "{screen}");
+    assert!(screen.contains("$ tick\n  n=2"), "{screen}");
     assert!(
         screen.contains("✗ poll stopped: poll at step 1.1 timed out"),
         "{screen}"
@@ -1227,7 +1224,7 @@ fn an_interactive_step_takes_the_pane_away_and_gives_it_back() {
     assert!(!before[erase..].contains(pane_line), "{before:?}");
     assert!(after.contains(pane_line), "{after:?}");
     assert!(
-        s.screen().contains("  $ fakeui\nIN-PROGRAM"),
+        s.screen().contains("$ fakeui\nIN-PROGRAM"),
         "{}",
         s.screen()
     );

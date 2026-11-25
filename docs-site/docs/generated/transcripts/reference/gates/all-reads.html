@@ -2,27 +2,27 @@
 <span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run all-reads.korin
 
 <span class="k-border">━━</span> <span class="k-fg-dim">preflight ·</span> <span class="k-bold">Preflight</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
-  <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get deployment web <span class="k-blue">-n</span> shop
+<span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get deployment web <span class="k-blue">-n</span> shop
   NAME   READY   UP-TO-DATE   AVAILABLE   AGE
   web    3/3     3            3           41d
   <span class="k-green k-bold">✓</span> <span class="k-fg-dim">preflight done · 1 command · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">1/3</span> <span class="k-bold">Before</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
-  <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get pods <span class="k-blue">-n</span> shop <span class="k-blue">-o</span> name
+<span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get pods <span class="k-blue">-n</span> shop <span class="k-blue">-o</span> name
   pod/cart-6b7c9d8f5-4hjkl
   pod/checkout-5c8f7b9d4-xq2mn
   pod/checkout-5c8f7b9d4-z9wvt
   <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 1 command · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">2/3</span> <span class="k-bold">Restart</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
-  <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> rollout restart <span class="k-fg-dim">deployment/</span>web <span class="k-blue">-n</span> shop
+<span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> rollout restart <span class="k-fg-dim">deployment/</span>web <span class="k-blue">-n</span> shop
   deployment.apps/web restarted
-  <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> rollout status <span class="k-fg-dim">deployment/</span>web <span class="k-blue">-n</span> shop <span class="k-blue">--timeout</span> 5m
+<span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> rollout status <span class="k-fg-dim">deployment/</span>web <span class="k-blue">-n</span> shop <span class="k-blue">--timeout</span> 5m
   deployment "web" successfully rolled out
   <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 2 done · 2 commands · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">3/3</span> <span class="k-bold">After</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
-  <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get deployment web <span class="k-blue">-n</span> shop
+<span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get deployment web <span class="k-blue">-n</span> shop
   NAME   READY   UP-TO-DATE   AVAILABLE   AGE
   web    3/3     3            3           41d
   <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 3 done · 1 command · 0s</span>

@@ -2,7 +2,7 @@
 ╰─❯ korin run nightly.korin --yes
 
 ━━ 1/2 Find stale previews ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ started ━━
-  $ kubectl get namespaces -l preview=true -o json
+$ kubectl get namespaces -l preview=true -o json
   {
     "items": [
       {"metadata": {"name": "preview-51", "annotations": {"example.com/age-days": "12"}}},
@@ -16,9 +16,9 @@
   ✓ stage 1 done · 1 command · 0s
 
 ━━ 2/2 Delete them ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ approved by --yes ━━
-  $ kubectl delete namespace preview-51 --wait=false
+$ kubectl delete namespace preview-51 --wait=false
   namespace "preview-51" deleted
-  $ kubectl delete namespace preview-60 --wait=false
+$ kubectl delete namespace preview-60 --wait=false
   namespace "preview-60" deleted
   ✓ stage 2 done · 2 commands · 0s
 

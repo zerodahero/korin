@@ -2077,7 +2077,7 @@ fn a_piped_run_tags_a_command_on_a_line_of_its_own_unless_it_exits_0() {
     let out = env.run_yes(&[]);
     assert_eq!(out.code, 0, "{}", out.text);
     assert!(
-        out.text.contains("  $ echo hi\n  hi\n  $ gone\n  nope\n"),
+        out.text.contains("$ echo hi\n  hi\n$ gone\n  nope\n"),
         "{}",
         out.text
     );
