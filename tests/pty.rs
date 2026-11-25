@@ -2236,6 +2236,25 @@ fn from_in_a_terminal_asks_for_values_after_the_preflight() {
     assert!(s.text().contains("using old-3"), "{}", s.text());
 }
 
+#[test]
+fn the_plan_pane_redacts_a_secret_that_spans_two_rows() {
+    let dir = setup(
+        "param token secret\nstage \"a\"\n  read slow\n  note \"x tok-ab\\ncd-99\"\n",
+        &[("slow", "echo started; sleep 1; echo finished")],
+    );
+    let env = vec![("KORIN_SECRET_TOKEN", PathBuf::from("tok-ab\ncd-99"))];
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &env);
+    s.wait_for("Run stage 1?");
+    let before = s.raw().len();
+    s.answer("y");
+    s.wait_for("started");
+    let running = strip_ansi(&s.raw()[before..]);
+    assert!(running.contains("  ▶ slow "), "{running:?}");
+    assert!(running.contains("«secret:token»"), "{running:?}");
+    assert!(!running.contains("tok-ab"), "{running:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
 // ---- scripts ----
 
 const TOKEN: &str = "tok-4815162342";
@@ -2876,6 +2895,23 @@ fn a_gate_line_stays_one_line_whatever_it_holds() {
 }
 
 #[test]
+fn a_gate_line_shortens_a_path_in_the_compact_view() {
+    let dir = setup("", &[]);
+    let wizard = format!(
+        "korin 1\ntitle \"t\"\nstage \"a\"\n  gate \"Write {}/out?\"\n  mutate true\n",
+        dir.path().canonicalize().unwrap().display()
+    );
+    std::fs::write(dir.path().join("w.korin"), wizard).unwrap();
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("/out? [y/N");
+    let text = s.text();
+    assert!(text.contains("Write <pwd>/out? [y/N"), "{text}");
+    assert!(!text.contains("\\xe0"), "{text}");
+    key(&mut s, "y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
 fn skipping_the_stage_a_gate_line_reads_from_skips_its_stage_too() {
     let dir = skip_setup(concat!(
         "stage \"make\"\n  read make-id\n    capture id = text\n",
@@ -2897,6 +2933,23 @@ fn skipping_the_stage_a_gate_line_reads_from_skips_its_stage_too() {
 }
 
 // ---- env files ----
+
+#[test]
+fn the_env_files_line_is_redacted() {
+    let dir = setup(
+        "param token secret\nenv file \"tok-4815162342.env\"\nstage \"a\"\n  assert env.KORIN_T_X == \"\" else \"X\"\n  mutate true\n",
+        &[],
+    );
+    std::fs::write(dir.path().join("tok-4815162342.env"), "").unwrap();
+    let env = vec![("KORIN_SECRET_TOKEN", PathBuf::from(TOKEN))];
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &env);
+    s.wait_for("Run stage 1?");
+    let text = s.text();
+    assert!(text.contains("env files: \"«secret:token».env\""), "{text}");
+    assert!(!text.contains(TOKEN), "{text}");
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
 
 #[test]
 fn a_retry_reads_an_env_file_fixed_after_the_failure() {

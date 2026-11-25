@@ -1329,11 +1329,8 @@ impl<'p> Runner<'p> {
                 .cloned()
                 .collect();
             if !files.is_empty() && stage_reads_env(&stage.steps) {
-                lines.push(
-                    self.opts
-                        .theme
-                        .lines(&format!("  env files: {}", render::env_file_list(&files))),
-                );
+                let line = format!("  env files: {}", render::env_file_list(&files));
+                lines.push(self.opts.theme.lines(&self.redact_marked(&line)));
             }
             lines.extend(self.preview_lines(&stage.steps.iter().collect::<Vec<_>>()));
         }
@@ -1427,18 +1424,27 @@ impl<'p> Runner<'p> {
                     render::step_lines(self.p, step, 2, self, None, &mut lines);
                 }
             }
-            let lines = render::split_rows(lines);
+            // Redaction runs on each step's whole text before it splits into rows, so a
+            // secret that spans a line break is still found.
+            let lines = render::split_rows(
+                lines
+                    .into_iter()
+                    .map(|line| render::StepLine {
+                        text: self.redact_marked(&line.text),
+                        ..line
+                    })
+                    .collect(),
+            );
             let at = lines.iter().position(|l| l.id.as_deref() == Some(current));
             let compact = self.view.get() == View::Compact;
             // The ids take a column at the right edge; the steps' text gets what is left.
             let budget = render::id_budget(&lines, width);
             let text_width = budget.unwrap_or(width);
             for (index, line) in lines.iter().enumerate() {
-                let text = self.redact_marked(&line.text);
                 let text = if compact {
-                    crate::view::cut_lines(&text, text_width)
+                    crate::view::cut_lines(&line.text, text_width)
                 } else {
-                    text
+                    line.text.clone()
                 };
                 for label in legend_labels(&text) {
                     if !used.contains(&label) {
@@ -2705,7 +2711,7 @@ impl<'p> Runner<'p> {
             // shows in the question too. It stays one line, whatever its text holds.
             let question = |r: &Self| match &stage.gate {
                 Some(text) => {
-                    render::escape_controls(&r.shorten_text(&r.display_interpolated(text)))
+                    r.shorten_text(&render::escape_controls(&r.display_interpolated(text)))
                 }
                 None => format!("Run {}?", stage.name()),
             };
@@ -4761,10 +4767,16 @@ impl<'p> Runner<'p> {
         for line in lines {
             let fail = |what: String| {
                 let at = stage.map_or_else(String::new, |s| format!(" ({})", s.name()));
-                Stop::failed(format!("env file {} {what}{at}", line.written))
+                Stop::failed(render::escape_controls(&format!(
+                    "env file {} {what}{at}",
+                    line.written
+                )))
             };
             let text = read_env_file(&line.path).map_err(fail)?;
-            files.push((line.written.clone(), crate::dotenv::parse(&text)));
+            files.push((
+                render::escape_controls(&line.written),
+                crate::dotenv::parse(&text),
+            ));
         }
         let files = std::rc::Rc::new(files);
         *self.env_snapshot.borrow_mut() = Some(std::rc::Rc::clone(&files));

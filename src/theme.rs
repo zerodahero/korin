@@ -462,7 +462,7 @@ impl Theme {
         let mut out = String::from("  ");
         self.paint(Role::Warn, "?", &mut out);
         out.push(' ');
-        self.paint(Role::Title, question, &mut out);
+        self.paint(Role::Title, &strip_marks(question), &mut out);
         out.push(' ');
         self.paint(Role::Dim, &format!("[{hint}]"), &mut out);
         out.push(' ');

@@ -1304,6 +1304,25 @@ fn a_missing_env_file_fails_even_when_the_environment_has_the_name() {
 }
 
 #[test]
+fn an_env_file_error_escapes_the_path() {
+    let env = Env::new();
+    env.write(
+        "w.korin",
+        "korin 1\ntitle \"t\"\nunattended allowed\nenv file \"a\\nb.env\"\nstage \"a\"\n  assert env.KORIN_T_X == \"\" else \"X\"\n",
+    );
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text
+            .contains("env file a\\nb.env does not exist (stage 1)"),
+        "{}",
+        out.text
+    );
+    let report = std::fs::read_to_string(env.run_dir().join("report.md")).unwrap();
+    assert!(report.contains("a\\nb.env"), "{report}");
+}
+
+#[test]
 fn an_env_file_is_read_when_the_condition_runs() {
     let env = Env::new();
     env.script(
