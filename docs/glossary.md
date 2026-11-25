@@ -34,6 +34,22 @@ One line of a stage or template body: a command, a prompt, a guard, a loop or a 
 - UI label: step
 - Avoid: Action
 
+### Step line
+
+One row of a step in a preview or the plan pane. A step's text can split at a line break or
+wrap into several step lines; only the first carries the step id. Code: `render::StepLine`,
+`split_rows`, `wrap_row`.
+
+- Avoid: StepRow, PreviewRow
+
+### Step id
+
+A step's number, such as `2.1` or `p.3`. Previews and the plan pane show it dim at the right
+edge of the step's first row. Code: `Step.id`, `StepLine.id`, `render::with_ids`.
+
+- UI label: number
+- Avoid: step id (as a UI label), `number` (as a code name)
+
 ### Gate
 
 The approval prompt that shows a stage and waits for y/N before any of its commands run.
@@ -41,6 +57,14 @@ The approval prompt that shows a stage and waits for y/N before any of its comma
 
 - UI label: gate
 - Avoid: Approval
+
+### Gate text
+
+A stage's `gate "<text>"` line: the question its gate asks in place of “Run stage N?”. It
+names only values set before the stage. Code: `Stage.gate`.
+
+- UI label: gate line (the line), gate text (its text)
+- Avoid: gate question, `gate_question`
 
 ### Capture
 
@@ -223,6 +247,23 @@ An `env file "<path>"` line, in the header or before a stage's steps: a dotenv f
 
 - UI label: env file
 - Avoid: dotenv (as a code name for the line), env source
+
+### Env snapshot
+
+The env files in scope, read once for one condition, and once for a poll try's `fail` and
+`until` together, so every `env.NAME` in it sees the same contents. Code:
+`Runner::env_snapshot`.
+
+- Avoid: env reading, env loaded
+
+### Env read
+
+One `env.NAME` a condition read: whether it was set, the source it came from, and the
+lower sources it won over. Never its value. A failed `assert` shows each one, and the
+`assert` event records it. Code: `EnvRead`; event fields `name`, `set`, `source`.
+
+- UI label: from, over (as in “set, from the environment, over .env”)
+- Avoid: EnvProvenance, EnvLookup
 
 ### Exe
 
