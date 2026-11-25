@@ -196,6 +196,8 @@ struct Compiler {
     allow: Option<Allow>,
     unattended: Option<Span>,
     korin_out: Sym,
+    /// Set while lowering the root of a condition, where `env.NAME` may be read.
+    env_ok: bool,
 }
 
 impl Compiler {
@@ -246,6 +248,7 @@ impl Compiler {
             allow,
             unattended: wizard.header.unattended,
             korin_out: 0,
+            env_ok: false,
         }
     }
 
@@ -323,6 +326,18 @@ impl Compiler {
                 continue;
             };
             let namespace = u.alias.as_ref().map_or(default_name, |a| a.value.clone());
+            if namespace == "env" {
+                self.push(
+                    Diag::error(
+                        file,
+                        "module",
+                        u.span,
+                        "the name `env` is reserved for environment values, as in `env.HOME`",
+                    )
+                    .help("import it under another name, as in `use \"./env.korin\" as config`"),
+                );
+                continue;
+            }
             if imports.insert(namespace.clone(), id).is_some() {
                 self.push(
                     Diag::error(
@@ -659,6 +674,17 @@ impl Compiler {
     }
 
     fn define_name(&mut self, ctx: &mut Ctx, name: &str, span: Span, binding: Binding) -> bool {
+        if name == "env" && matches!(binding, Binding::Alias) {
+            let file = Arc::clone(&ctx.file);
+            self.error(
+                &file,
+                "name",
+                span,
+                "the name `env` is reserved for environment values, as in `env.HOME`",
+            )
+            .help = Some("call the template `as` another name".into());
+            return false;
+        }
         if ctx.lookup(name).is_some() || name == "korin" {
             let file = Arc::clone(&ctx.file);
             self.error(&file, "name", span, format!("`{name}` is already defined"))
@@ -830,6 +856,18 @@ impl Compiler {
     ) -> Vec<IPart> {
         let file = Arc::clone(&ctx.file);
         let dotted = r.dotted();
+        if r.path.first().map(String::as_str) == Some("env") && r.path.len() == 2 {
+            self.error(
+                &file,
+                "name",
+                r.span,
+                format!("`{dotted}` works only in a condition"),
+            )
+            .help = Some(
+                "read it in a `when`, an `assert`, or a poll's `until` or `fail`; commands get the environment on their own".into(),
+            );
+            return Vec::new();
+        }
         if dotted == "korin.out" {
             if kind == ICtx::Text {
                 self.error(
@@ -1266,6 +1304,64 @@ impl Compiler {
 
     // ---- expressions ----
 
+    /// The condition of a `when`, an `assert` or a poll's `until` or `fail`: the only places
+    /// `env.NAME` may be read.
+    fn condition_root(&mut self, ctx: &mut Ctx, expr: &ast::Expr) -> ir::Expr {
+        let outer = std::mem::replace(&mut self.env_ok, true);
+        let lowered = self.condition(ctx, expr);
+        self.env_ok = outer;
+        lowered
+    }
+
+    /// `env.NAME` as a condition reads it, or an error where it may not be read.
+    fn env_ref(&mut self, ctx: &Ctx, r: &ast::Ref, exists: bool) -> Option<ir::Expr> {
+        // A bare `env` is an ordinary name, such as a param; only `env.<NAME>` reads one.
+        if r.path.len() < 2 || r.path[0] != "env" {
+            return None;
+        }
+        let file = Arc::clone(&ctx.file);
+        let dotted = r.dotted();
+        let poison = Some(ir::Expr::Num("0".into()));
+        if r.path.len() != 2 {
+            self.error(
+                &file,
+                "name",
+                r.span,
+                format!("`{dotted}` is not an environment value"),
+            )
+            .help = Some("name one variable, as in `env.HOME`".into());
+            return poison;
+        }
+        let name = r.path[1].clone();
+        if !self.env_ok {
+            self.error(
+                &file,
+                "name",
+                r.span,
+                format!("`{dotted}` works only in a condition"),
+            )
+            .help = Some(
+                "read it in a `when`, an `assert`, or a poll's `until` or `fail`; commands get the environment on their own".into(),
+            );
+            return poison;
+        }
+        if name.starts_with("KORIN_SECRET_") {
+            self.error(
+                &file,
+                "secret",
+                r.span,
+                format!("`{dotted}` is a secret, and secrets reach a wizard as params"),
+            )
+            .help = Some("declare it with `param <name> secret`".into());
+            return poison;
+        }
+        Some(if exists {
+            ir::Expr::EnvExists(name)
+        } else {
+            ir::Expr::Env(name)
+        })
+    }
+
     fn condition(&mut self, ctx: &mut Ctx, expr: &ast::Expr) -> ir::Expr {
         let (lowered, ty) = self.expr(ctx, expr);
         if ty != ETy::Bool {
@@ -1286,6 +1382,9 @@ impl Compiler {
         let poison = (ir::Expr::Num("0".into()), ETy::Bool);
         match expr {
             ast::Expr::Ref(r) => {
+                if let Some(env) = self.env_ref(ctx, r, false) {
+                    return (env, ETy::Value);
+                }
                 let dotted = r.dotted();
                 match ctx.lookup(&dotted).cloned() {
                     None => {
@@ -1324,6 +1423,9 @@ impl Compiler {
                 }
             }
             ast::Expr::Exists(r) => {
+                if let Some(env) = self.env_ref(ctx, r, true) {
+                    return (env, ETy::Bool);
+                }
                 let dotted = r.dotted();
                 match ctx.lookup(&dotted).cloned() {
                     Some(Binding::Sym(sym)) if self.syms[sym].optional => {
@@ -1606,13 +1708,13 @@ impl Compiler {
                 }
             }
             ast::Step::Assert { cond, message, .. } => {
-                let cond = self.condition(ctx, cond);
+                let cond = self.condition_root(ctx, cond);
                 let message = self.interpolated(ctx, message, ICtx::Text);
                 self.check_no_secret(&message, "an `assert` message");
                 ir::StepKind::Assert { cond, message }
             }
             ast::Step::When { cond, body, .. } => {
-                let cond = self.condition(ctx, cond);
+                let cond = self.condition_root(ctx, cond);
                 let guards = self.guards_of(&cond);
                 let depth = ctx.guards.len();
                 ctx.guards.extend(guards);
@@ -1662,8 +1764,8 @@ impl Compiler {
                 }
                 let body = self.steps(ctx, &poll.body, &id);
                 self.check_poll_body(&body);
-                let until = self.condition(ctx, &poll.until);
-                let fail = poll.fail.as_ref().map(|f| self.condition(ctx, f));
+                let until = self.condition_root(ctx, &poll.until);
+                let fail = poll.fail.as_ref().map(|f| self.condition_root(ctx, f));
                 ir::StepKind::Poll {
                     every: poll.every.value.0,
                     limit: poll.limit.value.0,
@@ -2107,7 +2209,7 @@ fn expr_syms(expr: &ir::Expr) -> Vec<Sym> {
             v.extend(pattern.syms());
             v
         }
-        ir::Expr::Num(_) => Vec::new(),
+        ir::Expr::Num(_) | ir::Expr::Env(_) | ir::Expr::EnvExists(_) => Vec::new(),
     }
 }
 

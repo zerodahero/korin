@@ -113,6 +113,10 @@ pub enum Expr {
     /// `x ~ /…/`. The regex's `{name}` parts match their value as literal text.
     Regex(Box<Expr>, Interpolated),
     Exists(Sym),
+    /// `env.NAME`: an environment value, read when the condition runs. `""` when unset.
+    Env(String),
+    /// `exists env.NAME`: the environment value is set and not empty.
+    EnvExists(String),
     Sym(Sym),
     Str(Interpolated),
     Num(String),

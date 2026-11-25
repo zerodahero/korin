@@ -575,6 +575,9 @@ struct Runner<'p> {
     in_stage: bool,
     /// Set by `Y`: read-only stages run without a pause or a gate for the rest of the run.
     all_reads: bool,
+    /// What the condition being evaluated read as `env.NAME`, in order: for an assert's
+    /// failure detail and its journal event. Never the values.
+    env_reads: RefCell<Vec<EnvRead>>,
     /// Whether the operator has set or cleared any value by hand.
     hand_set: bool,
     /// The names the current stage has set or cleared so far, for the values view.
@@ -747,6 +750,7 @@ impl<'p> Runner<'p> {
             stage_now: 0,
             in_stage: false,
             all_reads: false,
+            env_reads: RefCell::new(Vec::new()),
             hand_set: false,
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
@@ -3013,18 +3017,26 @@ impl<'p> Runner<'p> {
                 Ok(())
             }
             StepKind::Assert { cond, message } => {
-                let ok = self.eval_bool(cond)?;
-                self.journal
-                    .event("assert", json!({"step": step.id, "passed": ok}));
+                let ok = self.eval_condition(cond)?;
+                let reads = self.env_reads.borrow().clone();
+                let mut event = json!({"step": step.id, "passed": ok});
+                if !reads.is_empty() {
+                    event["env"] = reads.iter().map(EnvRead::to_json).collect();
+                }
+                self.journal.event("assert", event);
                 if ok {
                     Ok(())
                 } else {
-                    Err(Stop::failed(self.display_interpolated(message))
-                        .detail(format!("assert failed at step {}", step.id)))
+                    let mut stop = Stop::failed(self.display_interpolated(message))
+                        .detail(format!("assert failed at step {}", step.id));
+                    for read in &reads {
+                        stop = stop.detail(read.line());
+                    }
+                    Err(stop)
                 }
             }
             StepKind::When { cond, body } => {
-                if self.eval_bool(cond)? {
+                if self.eval_condition(cond)? {
                     self.steps(body, path, suffix, deadline)
                 } else {
                     Ok(())
@@ -3155,7 +3167,9 @@ impl<'p> Runner<'p> {
                         Err(self.poll_timeout(step, limit, until, body, attempt, &attempts))
                     }
                     Err(stop) => Err(stop),
-                    Ok(()) => match fail.map(|f| self.eval_bool(f)).transpose() {
+                    // `fail` and `until` after one try read the environment as one: `fail`
+                    // starts the read, and `until` goes on with it.
+                    Ok(()) => match fail.map(|f| self.eval_condition(f)).transpose() {
                         Err(stop) => Err(stop),
                         Ok(Some(true)) => Err(Stop::failed(format!(
                             "poll at step {} hit its failure condition",
@@ -3165,7 +3179,8 @@ impl<'p> Runner<'p> {
                             "fail {}",
                             render::expr(self.p, fail.unwrap_or(until), self)
                         ))),
-                        Ok(_) => self.eval_bool(until),
+                        Ok(None) => self.eval_condition(until),
+                        Ok(Some(false)) => self.eval_bool(until),
                     },
                 };
                 let outcome = match &fate {
@@ -4573,6 +4588,8 @@ impl<'p> Runner<'p> {
                 Data::Bool(re.is_match(&text))
             }
             Expr::Exists(sym) => Data::Bool(self.values.contains_key(sym)),
+            Expr::Env(name) => Data::Str(self.env_value(name)?),
+            Expr::EnvExists(name) => Data::Bool(!self.env_value(name)?.is_empty()),
             Expr::Sym(sym) => self.value(*sym)?.data.clone(),
             Expr::Str(t) => Data::Str(self.text(t)?),
             Expr::Num(n) => Data::Str(n.clone()),
@@ -4583,6 +4600,39 @@ impl<'p> Runner<'p> {
                     .collect::<Result<_, _>>()?,
             ),
         })
+    }
+
+    /// Evaluates the root of a condition. Its `env.NAME` reads start afresh here.
+    fn eval_condition(&self, e: &Expr) -> Result<bool, Stop> {
+        self.env_reads.borrow_mut().clear();
+        self.eval_bool(e)
+    }
+
+    /// The value `env.NAME` reads: the process environment, or `""` when unset.
+    fn env_value(&self, name: &str) -> Result<String, Stop> {
+        let value = match std::env::var_os(name) {
+            Some(raw) => Some(
+                raw.into_string()
+                    .map_err(|_| Stop::failed(format!("`env.{name}` is not valid UTF-8")))?,
+            ),
+            None => None,
+        };
+        let state = match &value {
+            Some(v) if v.is_empty() => EnvState::Empty,
+            Some(_) => EnvState::Set,
+            None => EnvState::Unset,
+        };
+        let source = value.as_ref().map(|_| "the environment".to_string());
+        let mut reads = self.env_reads.borrow_mut();
+        if !reads.iter().any(|r| r.name == name) {
+            reads.push(EnvRead {
+                name: name.to_string(),
+                state,
+                source,
+                over: Vec::new(),
+            });
+        }
+        Ok(value.unwrap_or_default())
     }
 
     fn eval_bool(&self, e: &Expr) -> Result<bool, Stop> {
@@ -4616,8 +4666,57 @@ impl<'p> Runner<'p> {
                 self.expr_withheld(a).or_else(|| self.expr_withheld(b))
             }
             Expr::Not(inner) | Expr::Regex(inner, _) => self.expr_withheld(inner),
-            Expr::Num(_) => None,
+            Expr::Num(_) | Expr::Env(_) | Expr::EnvExists(_) => None,
         }
+    }
+}
+
+/// Whether an `env.NAME` read found a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EnvState {
+    Set,
+    Empty,
+    Unset,
+}
+
+/// One name a condition read as `env.NAME`: where its value came from, never the value.
+#[derive(Debug, Clone)]
+struct EnvRead {
+    name: String,
+    state: EnvState,
+    /// The source that answered: "the environment" or an env file's path.
+    source: Option<String>,
+    /// Lower-priority sources that also hold the name.
+    over: Vec<String>,
+}
+
+impl EnvRead {
+    /// The failure-detail line, such as `env.API_URL: set, from the environment`.
+    fn line(&self) -> String {
+        let state = match self.state {
+            EnvState::Set => "set",
+            EnvState::Empty => "set but empty",
+            EnvState::Unset => return format!("env.{}: not set", self.name),
+        };
+        let mut line = format!("env.{}: {state}", self.name);
+        if let Some(source) = &self.source {
+            line.push_str(", from ");
+            line.push_str(source);
+        }
+        if !self.over.is_empty() {
+            line.push_str(", over ");
+            line.push_str(&self.over.join(", "));
+        }
+        line
+    }
+
+    fn to_json(&self) -> serde_json::Value {
+        json!({
+            "name": self.name,
+            "set": self.state != EnvState::Unset,
+            "empty": self.state == EnvState::Empty,
+            "source": self.source,
+        })
     }
 }
 

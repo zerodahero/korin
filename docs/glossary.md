@@ -206,6 +206,15 @@ A resolved name: a param, ask, capture, expect or loop variable, unique after ex
 - UI label: name
 - Avoid: Symbol
 
+### Env value
+
+An environment variable a condition reads as `env.NAME`. It is read when the condition runs,
+works only in a condition, and never shows: a failed `assert` names where it came from, not
+its value. Code: `Expr::Env`, `Expr::EnvExists`.
+
+- UI label: `env.NAME`
+- Avoid: env var (as a code name)
+
 ### Exe
 
 The program a command runs, resolved once before stage 1.

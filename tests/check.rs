@@ -664,3 +664,76 @@ fn a_confirm_that_repeats_the_gate_warns() {
         "{out}"
     );
 }
+
+#[test]
+fn env_values_are_read_only_in_conditions() {
+    let ok = wizard(concat!(
+        "stage \"a\"\n",
+        "  assert env.API_URL ~ /^https:/ else \"not https\"\n",
+        "  assert exists env.HOME or env.CI == \"true\" else \"odd\"\n",
+        "  when env.STAGE in [\"dev\", \"staging\"]\n    note \"pre-prod\"\n",
+        "  poll every 1s for 5s\n    read true\n    until env.READY == \"1\"\n    fail env.READY == \"x\"\n",
+    ));
+    assert_eq!(ok, "ok");
+    let out = wizard(concat!(
+        "stage \"a\"\n",
+        "  note \"url {env.API_URL}\"\n",
+        "  read echo {env.API_URL}\n",
+        "    env X={env.API_URL}\n",
+        "  each x in [env.A]\n    read echo {x}\n",
+        "  assert env.KORIN_SECRET_TOKEN == \"\" else \"no\"\n",
+        "  assert env.A.B == \"\" else \"no\"\n",
+    ));
+    assert_eq!(out.matches("works only in a condition").count(), 4, "{out}");
+    assert!(
+        out.contains("`env.KORIN_SECRET_TOKEN` is a secret, and secrets reach a wizard as params"),
+        "{out}"
+    );
+    assert!(
+        out.contains("`env.A.B` is not an environment value"),
+        "{out}"
+    );
+}
+
+#[test]
+fn env_is_reserved_as_an_import_or_alias_name() {
+    let lib = "define t()\n  exports x\n  read echo hi\n    capture x = text\n";
+    let out = check(&[
+        (
+            "main.korin",
+            "korin 1\ntitle \"t\"\nuse \"./env.korin\"\nstage \"a\"\n  note \"x\"\n",
+        ),
+        ("env.korin", lib),
+    ]);
+    assert!(
+        out.contains("the name `env` is reserved for environment values"),
+        "{out}"
+    );
+    let out = check(&[
+        (
+            "main.korin",
+            "korin 1\ntitle \"t\"\nuse \"./env.korin\" as config\nstage \"a\"\n  config.t() as env\n",
+        ),
+        ("env.korin", lib),
+    ]);
+    assert!(
+        out.contains("the name `env` is reserved for environment values"),
+        "{out}"
+    );
+    let out = check(&[
+        (
+            "main.korin",
+            "korin 1\ntitle \"t\"\nuse \"./env.korin\" as config\nstage \"a\"\n  config.t() as c\n  note \"{c.x}\"\n",
+        ),
+        ("env.korin", lib),
+    ]);
+    assert_eq!(out, "ok");
+}
+
+#[test]
+fn a_bare_env_is_an_ordinary_name() {
+    let out = wizard(
+        "param env = \"dev\"\nstage \"a\"\n  assert env == \"dev\" else \"{env}\"\n  read echo {env}\n",
+    );
+    assert_eq!(out, "ok");
+}

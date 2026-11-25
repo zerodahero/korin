@@ -15,6 +15,8 @@ purpose: comparison and logic, no arithmetic. Anything more goes through a
 - **Names:** params, captures, `ask` values, and template exports such as `web.ready`. Write
   them bare: `replicas`, not `{replicas}`.
 - **Expects:** an expect's name is `true` when it matched.
+- **Environment values:** `env.NAME` reads the variable `NAME`, as in `env.API_URL`. See
+  [Environment values](#environment-values).
 - **Literals:** strings in double quotes (`"OPEN"`), numbers (`2`, `0.5`), and lists of
   strings (`["staging", "production"]`).
 
@@ -33,6 +35,32 @@ purpose: comparison and logic, no arithmetic. Anything more goes through a
 
 A regex can match another value as literal text with `{name}`, as in `image ~ /^{registry}\//`.
 See [Values in a filter](captures.md#values-in-a-filter).
+
+## Environment values
+
+`env.NAME` reads an environment variable when the condition runs. It works only in a condition:
+a `when`, an `assert`, or a poll's `until` or `fail`.
+
+```korin
+stage "Check the target"
+  assert exists env.API_URL else "API_URL is not set."
+  assert env.API_URL ~ /^https:\/\/api\.staging\./ else "API_URL does not point at staging."
+  when env.CI == "true"
+    note "Running in CI."
+```
+
+- **An unset variable** reads as `""`.
+- **`exists env.NAME`** is true when the variable is set and not empty.
+- **The value never shows.** A gate shows `env.API_URL` by name. A failed `assert` says, for
+  each variable its condition read, whether it was set and where from, as in
+  `env.API_URL: set, from the environment`. It never prints the value, since any variable
+  may hold a credential.
+- **Commands already get the environment** korin runs in, so `{env.NAME}` is not allowed in a
+  command or a message. `korin check` says so.
+- **`env.KORIN_SECRET_*` is refused.** A secret reaches a wizard as a
+  [secret param](secrets.md).
+- **`env` is reserved**: no import or template alias may be named `env`. Rename one with `as`,
+  as in `use "./env.korin" as config`.
 
 ## Values and their text
 

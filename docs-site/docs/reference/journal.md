@@ -60,7 +60,7 @@ Every event has `kind` and `ts`. The kinds:
 | `secret_var` | A `$` line named a secret value as a shell variable for the first time. It has the secret's `name`, the `var`, and which `value` it holds; never the value itself. |
 | `poll_try` | A `poll` try ended. `result` is `matched`, `waiting` or `stopped`; `invocations` lists its commands. |
 | `capture` | A capture got a value. |
-| `assert` | An `assert` was checked. |
+| `assert` | An `assert` was checked. `passed` says how. When its condition read [`env.NAME`](expressions.md#environment-values), `env` lists each name with `set`, `empty` and its `source`; never the value. |
 | `say` | A `note`, `warn` or `record` was shown. |
 | `handoff_start`, `handoff_end` | An `interactive` program took the terminal, and gave it back. |
 | `escaped` | A cancelled command left a process running that korin could not stop. |

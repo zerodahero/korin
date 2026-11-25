@@ -1157,6 +1157,68 @@ fn fmt_keeps_stage_lines_in_their_order() {
 }
 
 #[test]
+fn env_values_in_conditions_read_the_environment() {
+    let env = Env::new();
+    env.wizard(concat!(
+        "stage \"a\"\n",
+        "  assert env.KORIN_T_STAGE == \"dev\" else \"not dev\"\n",
+        "  assert env.KORIN_T_URL ~ /^https:\\/\\/api\\.dev\\./ else \"url not dev\"\n",
+        "  assert exists env.KORIN_T_STAGE else \"no stage\"\n",
+        "  assert not exists env.KORIN_T_EMPTY else \"empty counts as set\"\n",
+        "  assert env.KORIN_T_UNSET_9Q == \"\" else \"unset is not empty\"\n",
+        "  assert not exists env.KORIN_T_UNSET_9Q else \"unset exists\"\n",
+        "  when env.KORIN_T_STAGE == \"dev\"\n    note \"in dev\"\n",
+    ));
+    let out = env.run_yes_env(
+        &[],
+        &[
+            ("KORIN_T_STAGE", "dev"),
+            ("KORIN_T_URL", "https://api.dev.example.com"),
+            ("KORIN_T_EMPTY", ""),
+        ],
+    );
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert!(out.text.contains("in dev"), "{}", out.text);
+}
+
+#[test]
+fn a_failing_env_assert_names_sources_and_never_the_value() {
+    const SENTINEL: &str = "sentinel-value-71f3";
+    let env = Env::new();
+    env.wizard(concat!(
+        "stage \"a\"\n",
+        "  assert env.KORIN_T_TOKEN == \"expected\" or exists env.KORIN_T_UNSET_9Q or exists env.KORIN_T_EMPTY else \"token is wrong\"\n",
+    ));
+    let out = env.run_yes_env(&[], &[("KORIN_T_TOKEN", SENTINEL), ("KORIN_T_EMPTY", "")]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    for line in [
+        "token is wrong",
+        "env.KORIN_T_TOKEN: set, from the environment",
+        "env.KORIN_T_UNSET_9Q: not set",
+        "env.KORIN_T_EMPTY: set but empty, from the environment",
+    ] {
+        assert!(out.text.contains(line), "{line}: {}", out.text);
+    }
+    assert!(
+        env.leaks(SENTINEL, &out).is_empty(),
+        "{:?}",
+        env.leaks(SENTINEL, &out)
+    );
+    let events = std::fs::read_to_string(env.run_dir().join("events.jsonl")).unwrap();
+    assert!(
+        events.contains(
+            r#"{"empty":false,"name":"KORIN_T_TOKEN","set":true,"source":"the environment"}"#
+        ),
+        "{events}"
+    );
+    let report = std::fs::read_to_string(env.run_dir().join("report.md")).unwrap();
+    assert!(
+        report.contains("env.KORIN_T_TOKEN: set, from the environment"),
+        "{report}"
+    );
+}
+
+#[test]
 fn json_escaped_param_secret_is_redacted() {
     let env = Env::new();
     let password = r#"pa"ss\word-12"#;

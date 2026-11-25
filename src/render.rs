@@ -735,6 +735,9 @@ pub fn expr(program: &Program, e: &Expr, values: &dyn Values) -> String {
             interpolated(program, re, values, false)
         ),
         Expr::Exists(sym) => format!("exists {}", program.sym(*sym).name),
+        // By name only: the value is read when the condition runs, and may be a secret.
+        Expr::Env(name) => format!("env.{name}"),
+        Expr::EnvExists(name) => format!("exists env.{name}"),
         Expr::Sym(sym) => program.sym(*sym).name.clone(),
         Expr::Str(t) => format!("\"{}\"", interpolated(program, t, values, false)),
         Expr::Num(n) => n.clone(),
