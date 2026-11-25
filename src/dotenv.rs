@@ -11,21 +11,27 @@ use std::sync::OnceLock;
 
 /// The entries of a dotenv file.
 pub fn parse(src: &str) -> HashMap<String, String> {
-    // npm dotenv's `LINE`, with `\w` spelled out as the ASCII class JavaScript means by it.
+    // npm dotenv's `LINE`, with `\w` spelled out as the ASCII class JavaScript means by it,
+    // and `\s` as JavaScript's, which also matches a byte order mark (U+FEFF).
     static LINE: OnceLock<regex::Regex> = OnceLock::new();
     let line = LINE.get_or_init(|| {
-        regex::Regex::new(concat!(
+        let pattern = concat!(
             r"(?m)(?:^|^)\s*(?:export\s+)?([A-Za-z0-9_.-]+)(?:\s*=\s*?|:\s+?)",
             r#"(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?"#,
             r"\s*(?:#.*)?(?:$|$)",
-        ))
-        .expect("the dotenv pattern compiles")
+        )
+        .replace(r"\s", r"[\s\x{FEFF}]");
+        regex::Regex::new(&pattern).expect("the dotenv pattern compiles")
     });
     let src = src.replace("\r\n", "\n").replace('\r', "\n");
     let mut entries = HashMap::new();
     for caps in line.captures_iter(&src) {
         let key = caps[1].to_string();
-        let value = caps.get(2).map_or("", |m| m.as_str()).trim();
+        // JavaScript's `trim` also removes a byte order mark.
+        let value = caps
+            .get(2)
+            .map_or("", |m| m.as_str())
+            .trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
         let quote = value.chars().next();
         let mut value = match quote {
             Some(q @ ('\'' | '"' | '`')) if value.len() >= 2 && value.ends_with(q) => {
@@ -103,6 +109,14 @@ mod tests {
         let parsed = parse("CRLF=yes\r\nNEXT=two\r\n");
         assert_eq!(parsed["CRLF"], "yes");
         assert_eq!(parsed["NEXT"], "two");
+    }
+
+    /// npm `dotenv` reads the first key of a file saved with a byte order mark.
+    #[test]
+    fn a_byte_order_mark_keeps_the_first_key() {
+        let parsed = parse("\u{feff}FIRST=one\nSECOND=two\n");
+        assert_eq!(parsed["FIRST"], "one");
+        assert_eq!(parsed["SECOND"], "two");
     }
 
     #[test]
