@@ -605,8 +605,10 @@ fn the_pane_marks_a_mutating_step_and_drops_the_kind() {
     s.answer("y");
     s.wait_for("started");
     let text = strip_ansi(&s.raw()[before..]);
-    assert!(text.contains("  ▶ 1.1 ⚠ slow"), "{text:?}");
-    assert!(text.contains("    1.2 echo next"), "{text:?}");
+    assert!(text.contains("  ▶ ⚠ slow "), "{text:?}");
+    assert!(text.contains("    echo next "), "{text:?}");
+    // Each step's id sits at the right edge, after the text.
+    assert!(text.contains(" 1.1\r\n"), "{text:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
@@ -635,9 +637,10 @@ fn live_view_erases_the_preview_and_draws_the_plan_pane() {
     assert!(running.contains(&format!(" {prompt} ")), "{running:?}");
     let text = strip_ansi(&running);
     assert!(text.contains(" ▶ 1/1 a"), "{text:?}");
-    assert!(text.contains("  ▶ 1.1 slow"), "{text:?}");
+    assert!(text.contains("  ▶ slow "), "{text:?}");
+    assert!(text.contains(" 1.1\r\n"), "{text:?}");
     // The note still to come is drawn in carbonfox's comment color under the output.
-    let faint = "\x1b[38;2;110;111;112m1.2  note \"still-to-come\"\x1b[0m";
+    let faint = "\x1b[38;2;110;111;112mnote \"still-to-come\"\x1b[0m";
     assert!(running.contains(faint), "{running:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
     // By the end the note has run for real, and the pane is gone.
@@ -1739,7 +1742,7 @@ fn the_pane_lists_each_name_while_a_stage_runs() {
     let text = s.text();
     let running = &text[text.find("legend] y").unwrap()..];
     assert!(running.contains("▶ 1/1 a"), "{running}");
-    assert!(running.contains("✓ 1.1 lister <target>/a.txt"), "{running}");
+    assert!(running.contains("✓ lister <target>/a.txt"), "{running}");
     assert!(
         running.contains(&format!("<target> = {target}")),
         "{running}"
@@ -2923,5 +2926,74 @@ fn a_retry_reads_an_env_file_fixed_after_the_failure() {
     );
     std::fs::write(dir.path().join("s.env"), "KORIN_T_X=1\n").unwrap();
     key(&mut s, "r");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+// ---- step ids ----
+
+#[test]
+fn ids_stay_on_wrapped_commands_and_asserts_at_a_gate_and_a_confirm() {
+    let word = "w".repeat(50);
+    let message =
+        "this message is long enough that it cannot fit on one row of the preview ".repeat(3);
+    let dir = setup(
+        &format!(
+            concat!(
+                "param a = \"{word}\"\n",
+                "preflight\n  read echo pre\n",
+                "stage \"s\"\n",
+                "  read echo {{a}} {{a}} {{a}} --one x --two y --three z\n",
+                "  assert a != \"\" else \"{message}\"\n",
+                "  confirm \"go on?\"\n",
+                "  read echo {{a}} {{a}} {{a}} --one x --two y --three z\n",
+                "  assert a != \"\" else \"{message}\"\n",
+            ),
+            word = word,
+            message = message.trim_end(),
+        ),
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run the preflight?");
+    assert!(
+        screen(&s).lines().any(|l| l.trim_end().ends_with("  p.1")),
+        "{}",
+        screen(&s)
+    );
+    s.answer("y");
+    s.wait_for("Run stage 1?");
+    let gate = screen(&s);
+    for id in ["1.1", "1.2", "1.4", "1.5"] {
+        assert!(
+            gate.lines()
+                .any(|l| l.trim_end().ends_with(&format!("  {id}"))),
+            "{id}: {gate}"
+        );
+    }
+    // The command broke at its flags, and the message took more than one row.
+    assert!(gate.contains(" \\"), "{gate}");
+    assert!(
+        !gate.lines().any(|l| l.contains(message.trim_end())),
+        "{gate}"
+    );
+    // No id sits on a row of its own.
+    assert!(
+        !gate
+            .lines()
+            .any(|l| matches!(l.trim(), "1.1" | "1.2" | "1.4" | "1.5")),
+        "{gate}"
+    );
+    s.answer("y");
+    s.wait_for("go on? [y/N");
+    let confirm = screen(&s);
+    let next = &confirm[confirm.rfind("next:").expect(&confirm)..];
+    for id in ["1.4", "1.5"] {
+        assert!(
+            next.lines()
+                .any(|l| l.trim_end().ends_with(&format!("  {id}"))),
+            "{id}: {next}"
+        );
+    }
+    s.answer("y");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }

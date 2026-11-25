@@ -377,14 +377,16 @@ pub fn cut_lines(text: &str, width: usize) -> String {
     out.join("\n")
 }
 
-/// Where a command's words start in a line such as `  2.1 ❯ git status` or
-/// `  2.1  read ❯ git status`: after the `❯ ` that follows a step number.
+/// Where a command's words start in a line such as `  read ❯ git status`: after the `❯ `
+/// that follows a command step's keyword.
 fn command_start(line: &str) -> Option<usize> {
     let arrow = line.find("❯ ")?;
-    let before = line[..arrow].trim_start();
-    let number = before.split(' ').next()?;
-    let numbered = !number.is_empty() && number.chars().all(|c| c.is_ascii_digit() || c == '.');
-    numbered.then_some(arrow + "❯ ".len())
+    let before = line[..arrow].trim();
+    matches!(
+        before,
+        "read" | "mutate" | "script read" | "script mutate" | "interactive"
+    )
+    .then_some(arrow + "❯ ".len())
 }
 
 #[cfg(test)]
@@ -468,7 +470,7 @@ mod tests {
     #[test]
     fn a_huge_value_is_cut_with_balanced_marks() {
         let huge = format!("{VALUE_OPEN}{}{VALUE_CLOSE}", "a".repeat(200));
-        let line = format!("  2.1 ❯ echo {huge}");
+        let line = format!("  read ❯ echo {huge}");
         let cut = cut_one(&line, 40);
         assert_eq!(cut.matches(VALUE_OPEN).count(), 1, "{cut:?}");
         assert_eq!(cut.matches(VALUE_CLOSE).count(), 1, "{cut:?}");
@@ -476,14 +478,14 @@ mod tests {
             plain(&cut).ends_with("…(+") || plain(&cut).contains("…(+"),
             "{cut:?}"
         );
-        assert!(plain(&cut).starts_with("  2.1 ❯ echo aaaa"), "{cut:?}");
+        assert!(plain(&cut).starts_with("  read ❯ echo aaaa"), "{cut:?}");
         assert_eq!(width_of(&cut), 40, "{cut:?}");
     }
 
     #[test]
     fn a_quoted_value_keeps_its_closing_quote() {
         let huge = format!("'{VALUE_OPEN}{}{VALUE_CLOSE} tail'", "b c ".repeat(50));
-        let line = format!("  2.1  read ❯ echo {huge} next");
+        let line = format!("  read ❯ echo {huge} next");
         let cut = cut_one(&line, 50);
         let shown = plain(&cut);
         assert!(shown.contains("echo 'b c"), "{shown}");
@@ -497,7 +499,7 @@ mod tests {
 
     #[test]
     fn wide_characters_respect_the_column_budget() {
-        let line = format!("  2.1 ❯ echo {}", "中".repeat(60));
+        let line = format!("  read ❯ echo {}", "中".repeat(60));
         let cut = cut_one(&line, 40);
         assert!(width_of(&cut) <= 40, "{cut:?}");
         assert!(plain(&cut).contains("…(+"), "{cut:?}");
@@ -506,10 +508,10 @@ mod tests {
     #[test]
     fn a_secret_placeholder_is_never_split() {
         let secret = format!("«secret:{}»", "t".repeat(60));
-        let line = format!("  2.1 ❯ curl {secret}");
+        let line = format!("  read ❯ curl {secret}");
         assert_eq!(cut_lines(&line, 30), line);
         // With more after it, the cut falls after the placeholder.
-        let line = format!("  2.1 ❯ curl {secret}{}", "x".repeat(40));
+        let line = format!("  read ❯ curl {secret}{}", "x".repeat(40));
         let cut = cut_lines(&line, 30);
         assert!(plain(&cut).contains(&secret), "{cut:?}");
         assert!(plain(&cut).contains("…(+40)"), "{cut:?}");
@@ -551,7 +553,7 @@ mod tests {
     fn only_command_lines_are_cut_and_breaks_hold() {
         let long = "z".repeat(80);
         let text =
-            format!("\n  2.1 ❯ aws s3 cp \\\n          {long} \\\n          ./x\n      → name");
+            format!("\n  read ❯ aws s3 cp \\\n          {long} \\\n          ./x\n      → name");
         let cut = cut_lines(&text, 40);
         let lines: Vec<&str> = cut.split('\n').collect();
         assert_eq!(lines.len(), 5);
@@ -559,7 +561,7 @@ mod tests {
         assert!(plain(lines[2]).contains("…(+"), "{cut}");
         assert_eq!(lines[4], "      → name");
         // A note is not a command, however long.
-        let note = format!("  2.2  note \"{long}\"");
+        let note = format!("  note \"{long}\"");
         assert_eq!(cut_lines(&note, 40), note);
     }
 }

@@ -20,7 +20,8 @@ The run, with stage 2 declined:
 
 ## What the gate shows
 
-- **Every step of the stage**, numbered, with its kind: `read`, `mutate`, `note` and so on.
+- **Every step of the stage**, with its kind (`read`, `mutate`, `note` and so on) and, dim at
+  the right edge, its number.
 - **Values known from earlier stages**, filled in.
 - **Values from inside the stage** as placeholders that name where they come from:
   `<current ← 1.1>` comes from step 1.1.

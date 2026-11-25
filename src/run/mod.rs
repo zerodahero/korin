@@ -971,25 +971,73 @@ impl<'p> Runner<'p> {
         }
     }
 
-    /// A block that holds commands, laid out to read well (`broken`), or on one line each
-    /// (`one`) if the broken form would redact differently: redaction must never depend on
-    /// where a command breaks. It comes back redacted, cut in the compact view, and colored.
-    fn block_text(&self, one: &str, broken: &str) -> String {
-        let one = self.redact_marked(one);
-        let broken = self.redact_marked(broken);
-        let chosen =
-            if render::strip_marks(&render::join_breaks(&broken)) == render::strip_marks(&one) {
-                broken
-            } else {
-                one
-            };
-        // Cuts are lossy, so they come after the check above, on the form it chose.
-        let chosen = match self.view.get() {
-            View::Compact => crate::view::cut_lines(&chosen, self.width()),
-            View::Full => chosen,
+    /// A block of steps, laid out to read well (`broken`), or on one line each (`one`) if the
+    /// broken form would redact differently: redaction must never depend on where a command
+    /// breaks. The check compares the steps' text alone, without their ids. Then prose rows
+    /// wrap, the compact view cuts, and each step's id goes at the right edge of `width`,
+    /// when the `budget` leaves room for ids. It comes back redacted and colored.
+    fn block_text(
+        &self,
+        one: &[render::StepLine],
+        broken: &[render::StepLine],
+        width: usize,
+        budget: Option<usize>,
+    ) -> String {
+        let join = |lines: &[render::StepLine]| {
+            lines
+                .iter()
+                .map(|l| l.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
         };
-        self.note_prefixes(&chosen);
-        self.opts.theme.lines(&chosen)
+        let one_text = self.redact_marked(&join(one));
+        let broken_text = self.redact_marked(&join(broken));
+        let (text, lines) = if render::strip_marks(&render::join_breaks(&broken_text))
+            == render::strip_marks(&one_text)
+        {
+            (broken_text, broken)
+        } else {
+            (one_text, one)
+        };
+        // Each redacted row keeps its step's id while redaction kept the rows apart.
+        let texts: Vec<&str> = text.split('\n').collect();
+        let redacted: Vec<render::StepLine> = if texts.len() == lines.len() {
+            texts
+                .iter()
+                .zip(lines)
+                .map(|(t, line)| render::StepLine {
+                    text: (*t).to_string(),
+                    ..line.clone()
+                })
+                .collect()
+        } else {
+            texts
+                .iter()
+                .map(|t| render::StepLine {
+                    text: (*t).to_string(),
+                    id: None,
+                    wrap: false,
+                })
+                .collect()
+        };
+        let text_width = budget.unwrap_or(width);
+        let rows = render::wrap_lines(&redacted, text_width);
+        // Cuts are lossy, so they come after the check above, on the form it chose. They keep
+        // the number of rows.
+        let (texts, ids): (Vec<String>, Vec<Option<String>>) = rows.into_iter().unzip();
+        let joined = texts.join("\n");
+        let cut = match self.view.get() {
+            View::Compact => crate::view::cut_lines(&joined, text_width),
+            View::Full => joined,
+        };
+        self.note_prefixes(&cut);
+        let rows: Vec<(String, Option<String>)> =
+            cut.split('\n').map(str::to_string).zip(ids).collect();
+        let shown = match budget {
+            Some(_) => render::with_ids(&rows, width),
+            None => rows.into_iter().map(|(text, _)| text).collect(),
+        };
+        self.opts.theme.lines(&shown.join("\n"))
     }
 
     /// While a preview draws, remembers each prefix label the text shows.
@@ -1010,15 +1058,27 @@ impl<'p> Runner<'p> {
     fn preview_lines(&self, steps: &[&Step]) -> Vec<String> {
         *self.legend_used.borrow_mut() = Some(Vec::new());
         self.previewing.set(true);
+        let width = self.width();
         let mut one = Vec::new();
-        let mut broken = Vec::new();
         for step in steps {
             render::step_lines(self.p, step, 1, self, None, &mut one);
-            render::step_lines(self.p, step, 1, self, Some(self.width()), &mut broken);
         }
+        let budget = render::id_budget(&one, width);
+        let mut broken = Vec::new();
+        for step in steps {
+            render::step_lines(
+                self.p,
+                step,
+                1,
+                self,
+                Some(budget.unwrap_or(width)),
+                &mut broken,
+            );
+        }
+        let (one, broken) = (render::split_rows(one), render::split_rows(broken));
         let mut lines = Vec::new();
         if !one.is_empty() {
-            let text = self.block_text(&one.join("\n"), &broken.join("\n"));
+            let text = self.block_text(&one, &broken, width, budget);
             lines.extend(text.split('\n').map(str::to_string));
         }
         self.previewing.set(false);
@@ -1367,28 +1427,40 @@ impl<'p> Runner<'p> {
                     render::step_lines(self.p, step, 2, self, None, &mut lines);
                 }
             }
-            let at = lines.iter().position(|l| line_id(l) == Some(current));
+            let lines = render::split_rows(lines);
+            let at = lines.iter().position(|l| l.id.as_deref() == Some(current));
             let compact = self.view.get() == View::Compact;
+            // The ids take a column at the right edge; the steps' text gets what is left.
+            let budget = render::id_budget(&lines, width);
+            let text_width = budget.unwrap_or(width);
             for (index, line) in lines.iter().enumerate() {
-                let line = self.redact_marked(line);
-                let line = if compact {
-                    crate::view::cut_lines(&line, width)
+                let text = self.redact_marked(&line.text);
+                let text = if compact {
+                    crate::view::cut_lines(&text, text_width)
                 } else {
-                    line
+                    text
                 };
-                for label in legend_labels(&line) {
+                for label in legend_labels(&text) {
                     if !used.contains(&label) {
                         used.push(label);
                     }
                 }
-                let line = pane::clip(&line, width);
+                let text = pane::clip(&text, text_width);
                 let mark = match at {
                     Some(at) if index == at => pane::Mark::Current,
-                    Some(at) if index < at && line_id(&line).is_some() => pane::Mark::Done,
-                    _ if line_id(&line).is_some() => pane::Mark::Pending,
+                    Some(at) if index < at && line.id.is_some() => pane::Mark::Done,
+                    _ if line.id.is_some() => pane::Mark::Pending,
                     _ => pane::Mark::None,
                 };
-                plan.steps.push(theme.pane_step(mark, &line));
+                let mut row = theme.pane_step(mark, &text);
+                if let (Some(_), Some(id)) = (budget, &line.id) {
+                    let gap = width.saturating_sub(screen::display_width(&row) + id.len());
+                    if gap >= 2 {
+                        row.push_str(&" ".repeat(gap));
+                        row.push_str(&theme.faint(id));
+                    }
+                }
+                plan.steps.push(row);
             }
             plan.at = at;
             if let Some(track) = self.polls.borrow().last() {
@@ -4862,7 +4934,7 @@ impl render::Values for Runner<'_> {
         let Some(file) = self.script_file(command) else {
             return Vec::new();
         };
-        let gutter = format!("{pad}      │ ");
+        let gutter = format!("{pad}  │ ");
         let Some(pin) = self.pins.get(&file) else {
             return vec![format!("{gutter}cannot be read")];
         };
@@ -4976,16 +5048,6 @@ fn legend_labels(text: &str) -> Vec<String> {
         out.push(KORIN_OUT_LABEL.to_string());
     }
     out
-}
-
-/// The step id a rendered step line starts with, such as `2.1` in `    2.1  read ❯ ls`.
-fn line_id(line: &str) -> Option<&str> {
-    let body = line.trim_start_matches(' ');
-    let id = body.split(' ').next()?;
-    let is_id = !id.is_empty()
-        && id.chars().all(|c| c.is_ascii_digit() || c == '.')
-        && body[id.len()..].starts_with("  ");
-    is_id.then_some(id)
 }
 
 /// The step with this id, inside blocks and templates too.

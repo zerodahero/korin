@@ -75,7 +75,10 @@ step. Every stage is shown in full before it runs, and asks for approval at its
 [gate](gates.md).
 
 Stages are numbered from 1. Steps are numbered within their stage: `2.3` is the third step of
-stage 2, and `2.3.1` is the first step inside it.
+stage 2, and `2.3.1` is the first step inside it. A gate, the plan pane and `korin plan` show
+each step's number dim at the right edge of its row, so the steps themselves line up on the
+left. A row too wide to leave room for its number shows none, and so does a terminal too
+narrow for the numbers.
 
 ## Skip rules
 

@@ -19,7 +19,10 @@ pub const PREFIX_OPEN: char = '\u{e002}';
 pub const PREFIX_CLOSE: char = '\u{e003}';
 
 fn is_mark(c: char) -> bool {
-    matches!(c, VALUE_OPEN | VALUE_CLOSE | PREFIX_OPEN | PREFIX_CLOSE)
+    matches!(
+        c,
+        VALUE_OPEN | VALUE_CLOSE | PREFIX_OPEN | PREFIX_CLOSE | ID_OPEN | ID_CLOSE
+    )
 }
 
 /// Removes value marks, for anything that is not the terminal, such as the journal.
@@ -752,6 +755,35 @@ pub fn expr(program: &Program, e: &Expr, values: &dyn Values) -> String {
     }
 }
 
+/// One row of a step as a plan, a gate or the pane shows it. The step's id is not in the
+/// text: it goes at the right edge once the row's layout is final, with [`with_ids`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StepLine {
+    pub text: String,
+    /// The step's id, on its first row only, such as `2.1` or `p.3`.
+    pub id: Option<String>,
+    /// A step whose text is prose, not a command: it wraps at spaces to keep its id in view.
+    pub wrap: bool,
+}
+
+impl StepLine {
+    fn step(text: String, id: &str, wrap: bool) -> Self {
+        Self {
+            text,
+            id: Some(id.to_string()),
+            wrap,
+        }
+    }
+
+    fn detail(text: String) -> Self {
+        Self {
+            text,
+            id: None,
+            wrap: false,
+        }
+    }
+}
+
 /// The lines of one step and its body, indented by `depth`. With a `width`, long commands
 /// break across lines ([`command_lines`]); without one, each command takes one line.
 pub fn step_lines(
@@ -760,28 +792,35 @@ pub fn step_lines(
     depth: usize,
     values: &dyn Values,
     width: Option<usize>,
-    out: &mut Vec<String>,
+    out: &mut Vec<StepLine>,
 ) {
     let pad = "  ".repeat(depth);
     let id = &step.id;
     match &step.kind {
         StepKind::Command(c) => {
-            let prefix = format!("{pad}{id}  {} ❯ ", c.kind.keyword());
+            let prefix = format!("{pad}{} ❯ ", c.kind.keyword());
             let lines = match width {
                 Some(width) => command_lines(program, &c.argv, values, prefix.width(), width),
                 None => vec![argv(program, &c.argv, values)],
             };
             let mut lines = lines.into_iter();
-            out.push(format!("{prefix}{}", lines.next().unwrap_or_default()));
-            out.extend(lines);
+            out.push(StepLine::step(
+                format!("{prefix}{}", lines.next().unwrap_or_default()),
+                id,
+                false,
+            ));
+            out.extend(lines.map(StepLine::detail));
             for (name, value) in &c.env {
-                out.push(format!(
-                    "{pad}      env {name}={}",
+                out.push(StepLine::detail(format!(
+                    "{pad}  env {name}={}",
                     shown_text(values, interpolated(program, value, values, false))
-                ));
+                )));
             }
             for expect in &c.expects {
-                out.push(format!("{pad}      ? {}", program.sym(expect.sym).name));
+                out.push(StepLine::detail(format!(
+                    "{pad}  ? {}",
+                    program.sym(expect.sym).name
+                )));
             }
             let captures: Vec<String> = c
                 .captures
@@ -805,42 +844,68 @@ pub fn step_lines(
                 })
                 .collect();
             if !captures.is_empty() {
-                out.push(format!("{pad}      → {}", captures.join(", ")));
+                out.push(StepLine::detail(format!(
+                    "{pad}  → {}",
+                    captures.join(", ")
+                )));
             }
-            out.extend(values.script_lines(c, &pad));
+            out.extend(
+                values
+                    .script_lines(c, &pad)
+                    .into_iter()
+                    .map(StepLine::detail),
+            );
         }
-        StepKind::Confirm(text) => {
-            out.push(format!(
-                "{pad}{id}  confirm \"{}\"",
+        StepKind::Confirm(text) => out.push(StepLine::step(
+            format!(
+                "{pad}confirm \"{}\"",
                 shown_text(values, interpolated(program, text, values, false))
-            ));
-        }
+            ),
+            id,
+            true,
+        )),
         StepKind::Ask {
             sym,
             secret,
             prompt,
-        } => out.push(format!(
-            "{pad}{id}  ask{} {} \"{}\"",
-            if *secret { " secret" } else { "" },
-            program.sym(*sym).name,
-            shown_text(values, interpolated(program, prompt, values, false))
+        } => out.push(StepLine::step(
+            format!(
+                "{pad}ask{} {} \"{}\"",
+                if *secret { " secret" } else { "" },
+                program.sym(*sym).name,
+                shown_text(values, interpolated(program, prompt, values, false))
+            ),
+            id,
+            true,
         )),
-        StepKind::Assert { cond, message } => out.push(format!(
-            "{pad}{id}  assert {} else \"{}\"",
-            expr(program, cond, values),
-            interpolated(program, message, values, false)
+        StepKind::Assert { cond, message } => out.push(StepLine::step(
+            format!(
+                "{pad}assert {} else \"{}\"",
+                expr(program, cond, values),
+                interpolated(program, message, values, false)
+            ),
+            id,
+            true,
         )),
         StepKind::When { cond, body } => {
-            out.push(format!("{pad}{id}  when {}", expr(program, cond, values)));
+            out.push(StepLine::step(
+                format!("{pad}when {}", expr(program, cond, values)),
+                id,
+                true,
+            ));
             for s in body {
                 step_lines(program, s, depth + 1, values, width, out);
             }
         }
         StepKind::Each { var, list, body } => {
-            out.push(format!(
-                "{pad}{id}  each {} in {}",
-                program.sym(*var).name,
-                expr(program, list, values)
+            out.push(StepLine::step(
+                format!(
+                    "{pad}each {} in {}",
+                    program.sym(*var).name,
+                    expr(program, list, values)
+                ),
+                id,
+                true,
             ));
             for s in body {
                 step_lines(program, s, depth + 1, values, width, out);
@@ -853,13 +918,23 @@ pub fn step_lines(
             until,
             fail,
         } => {
-            out.push(format!("{pad}{id}  poll every {every}s for {limit}s"));
+            out.push(StepLine::step(
+                format!("{pad}poll every {every}s for {limit}s"),
+                id,
+                true,
+            ));
             for s in body {
                 step_lines(program, s, depth + 1, values, width, out);
             }
-            out.push(format!("{pad}      until {}", expr(program, until, values)));
+            out.push(StepLine::detail(format!(
+                "{pad}  until {}",
+                expr(program, until, values)
+            )));
             if let Some(fail) = fail {
-                out.push(format!("{pad}      fail {}", expr(program, fail, values)));
+                out.push(StepLine::detail(format!(
+                    "{pad}  fail {}",
+                    expr(program, fail, values)
+                )));
             }
         }
         StepKind::Say { kind, text } => {
@@ -868,18 +943,140 @@ pub fn step_lines(
                 SayKind::Warn => "warn",
                 SayKind::Record => "record",
             };
-            out.push(format!(
-                "{pad}{id}  {keyword} \"{}\"",
-                shown_text(values, interpolated(program, text, values, false))
+            out.push(StepLine::step(
+                format!(
+                    "{pad}{keyword} \"{}\"",
+                    shown_text(values, interpolated(program, text, values, false))
+                ),
+                id,
+                true,
             ));
         }
         StepKind::Call { label, body, .. } => {
-            out.push(format!("{pad}{id}  {label}"));
+            out.push(StepLine::step(format!("{pad}{label}"), id, true));
             for s in body {
                 step_lines(program, s, depth + 1, values, width, out);
             }
         }
     }
+}
+
+/// Splits each line that holds a line break, such as an `assert` message written over two
+/// lines, into one row per line. The first keeps the step's id.
+pub fn split_rows(lines: Vec<StepLine>) -> Vec<StepLine> {
+    let mut out = Vec::with_capacity(lines.len());
+    for line in lines {
+        if !line.text.contains('\n') {
+            out.push(line);
+            continue;
+        }
+        let mut parts = line.text.split('\n');
+        out.push(StepLine {
+            text: parts.next().unwrap_or_default().to_string(),
+            ..line.clone()
+        });
+        out.extend(parts.map(|part| StepLine::detail(part.to_string())));
+    }
+    out
+}
+
+/// Opens a step id at the right edge of a row. The theme paints it dim; anything else drops
+/// the marks and keeps the id.
+pub const ID_OPEN: char = '\u{e004}';
+/// Closes a step id opened by [`ID_OPEN`].
+pub const ID_CLOSE: char = '\u{e005}';
+
+/// Below this many columns for a row's own text, a preview shows no step ids at all.
+pub const ID_MIN_TEXT: usize = 20;
+
+/// The columns left for the rows' own text once the step ids take their column, or `None`
+/// when the ids do not fit and the rows show without them.
+pub fn id_budget(lines: &[StepLine], width: usize) -> Option<usize> {
+    let widest = lines
+        .iter()
+        .filter_map(|l| l.id.as_ref())
+        .map(|id| id.width())
+        .max()?;
+    width
+        .checked_sub(widest + 2)
+        .filter(|left| *left >= ID_MIN_TEXT)
+}
+
+/// The visible width of a row: marks take no columns.
+pub fn visible_width(text: &str) -> usize {
+    strip_marks(text).width()
+}
+
+/// Puts each row's id at the right edge of `width` columns, between [`ID_OPEN`] and
+/// [`ID_CLOSE`]. A row too wide to leave two columns and its id keeps its text, with no id:
+/// an id never takes a row of its own.
+pub fn with_ids(rows: &[(String, Option<String>)], width: usize) -> Vec<String> {
+    rows.iter()
+        .map(|(text, id)| {
+            let Some(id) = id else {
+                return text.clone();
+            };
+            let used = visible_width(text);
+            match width.checked_sub(used + id.width()) {
+                Some(gap) if gap >= 2 => {
+                    format!("{text}{}{ID_OPEN}{id}{ID_CLOSE}", " ".repeat(gap))
+                }
+                _ => text.clone(),
+            }
+        })
+        .collect()
+}
+
+/// Breaks a prose row wider than `width` at spaces, with each later row indented two columns
+/// past the first. It never breaks inside a value or prefix mark, a `«…»` placeholder, or a
+/// `<name ← step>` placeholder. A row with no such space stays whole.
+pub fn wrap_row(text: &str, width: usize) -> Vec<String> {
+    // The places a row may break: spaces outside marks and placeholders.
+    static KEEP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let keep = KEEP.get_or_init(|| {
+        regex::Regex::new(&format!(
+            "{VALUE_OPEN}[^{VALUE_CLOSE}]*{VALUE_CLOSE}|{PREFIX_OPEN}[^{PREFIX_CLOSE}]*{PREFIX_CLOSE}|«[^»]*»|<[A-Za-z_][\\w.]*(?: ← [^>]+)?>"
+        ))
+        .expect("the keep pattern compiles")
+    });
+    if visible_width(text) <= width {
+        return vec![text.to_string()];
+    }
+    let indent = text.len() - text.trim_start_matches(' ').len();
+    let more = " ".repeat(indent + 2);
+    let kept: Vec<(usize, usize)> = keep.find_iter(text).map(|m| (m.start(), m.end())).collect();
+    let breaks: Vec<usize> = text
+        .char_indices()
+        .filter(|(at, c)| *c == ' ' && *at > indent && !kept.iter().any(|(a, b)| a < at && at < b))
+        .map(|(at, _)| at)
+        .collect();
+    let mut rows = Vec::new();
+    let mut start = 0;
+    let mut lead = String::new();
+    loop {
+        let rest = &text[start..];
+        if visible_width(&lead) + visible_width(rest) <= width {
+            rows.push(format!("{lead}{rest}"));
+            break;
+        }
+        // The last break that fits, or the first one after `start` if none fits.
+        let room = width.saturating_sub(visible_width(&lead));
+        let fit = breaks
+            .iter()
+            .copied()
+            .filter(|b| *b > start)
+            .take_while(|b| visible_width(&text[start..*b]) <= room)
+            .last()
+            .or_else(|| breaks.iter().copied().find(|b| *b > start));
+        let Some(cut) = fit else {
+            rows.push(format!("{lead}{rest}"));
+            break;
+        };
+        rows.push(format!("{lead}{}", &text[start..cut]));
+        start = cut + 1;
+        lead.clone_from(&more);
+    }
+    rows
 }
 
 /// `env file` paths as the wizard wrote them, quoted and comma-separated.
@@ -934,6 +1131,7 @@ pub fn plan(program: &Program, width: usize) -> String {
     if !program.env_files.is_empty() {
         out.push(format!("env files: {}", env_file_list(&program.env_files)));
     }
+    let budget = program_budget(program, width);
     if let Some(preflight) = &program.preflight {
         out.push(String::new());
         let gated = program.gates == GateMode::All || preflight.mutating;
@@ -960,9 +1158,13 @@ pub fn plan(program: &Program, width: usize) -> String {
                 env_file_list(&preflight.env_files)
             ));
         }
-        for step in &preflight.steps {
-            step_lines(program, step, 1, &Placeholders, Some(width), &mut out);
-        }
+        out.extend(step_rows(
+            program,
+            &preflight.steps,
+            &Placeholders,
+            width,
+            budget,
+        ));
     }
     let total = program.stages.len();
     for stage in &program.stages {
@@ -1016,11 +1218,63 @@ pub fn plan(program: &Program, width: usize) -> String {
                 "no gate"
             },
         ));
-        for step in &stage.steps {
-            step_lines(program, step, 1, &Placeholders, Some(width), &mut out);
-        }
+        out.extend(step_rows(
+            program,
+            &stage.steps,
+            &Placeholders,
+            width,
+            budget,
+        ));
     }
     out.join("\n") + "\n"
+}
+
+/// The id budget for a whole program: one column of ids for every stage, so they line up.
+fn program_budget(program: &Program, width: usize) -> Option<usize> {
+    let mut lines = Vec::new();
+    for stage in program.preflight.iter().chain(&program.stages) {
+        for step in &stage.steps {
+            step_lines(program, step, 1, &Placeholders, None, &mut lines);
+        }
+    }
+    id_budget(&lines, width)
+}
+
+/// Steps as rows for `width` columns: commands laid out in the columns the ids leave (the
+/// `budget`), prose wrapped to them, and each id at the right edge. Without a budget the ids
+/// do not fit, and the rows show without them.
+pub fn step_rows(
+    program: &Program,
+    steps: &[Step],
+    values: &dyn Values,
+    width: usize,
+    budget: Option<usize>,
+) -> Vec<String> {
+    let text_width = budget.unwrap_or(width);
+    let mut lines = Vec::new();
+    for step in steps {
+        step_lines(program, step, 1, values, Some(text_width), &mut lines);
+    }
+    let rows = wrap_lines(&split_rows(lines), text_width);
+    match budget {
+        Some(_) => with_ids(&rows, width),
+        None => rows.into_iter().map(|(text, _)| text).collect(),
+    }
+}
+
+/// Each row with its id, prose rows wrapped to `width`: the id stays on a step's first row.
+pub fn wrap_lines(lines: &[StepLine], width: usize) -> Vec<(String, Option<String>)> {
+    let mut rows = Vec::new();
+    for line in lines {
+        if line.wrap {
+            let mut parts = wrap_row(&line.text, width).into_iter();
+            rows.push((parts.next().unwrap_or_default(), line.id.clone()));
+            rows.extend(parts.map(|part| (part, None)));
+        } else {
+            rows.push((line.text.clone(), line.id.clone()));
+        }
+    }
+    rows
 }
 
 #[cfg(test)]
@@ -1574,6 +1828,106 @@ mod tests {
         assert!(rule.starts_with("━━ Stage 2/4 · Greet ━"), "{rule}");
         assert_eq!(stage_rule(1, 1, "x", 200).width(), RULE_MAX);
         assert!(stage_rule(1, 1, &"t".repeat(100), 40).ends_with(" ━━"));
+    }
+
+    fn row(text: &str, id: Option<&str>) -> (String, Option<String>) {
+        (text.to_string(), id.map(str::to_string))
+    }
+
+    #[test]
+    fn ids_go_at_the_right_edge_and_never_take_a_row_of_their_own() {
+        let rows = with_ids(
+            &[
+                row("  read ❯ ls", Some("1.1")),
+                row("    → files", None),
+                row(&format!("  read ❯ /{}", "x".repeat(40)), Some("1.2")),
+            ],
+            30,
+        );
+        let plain: Vec<String> = rows.iter().map(|r| strip_marks(r)).collect();
+        assert_eq!(plain[0], format!("  read ❯ ls{}1.1", " ".repeat(16)));
+        assert_eq!(plain[0].width(), 30);
+        assert_eq!(plain[1], "    → files");
+        // Too wide for its id: the row keeps its text, and no id shows.
+        assert!(!plain[2].contains("1.2"), "{plain:?}");
+        assert_eq!(rows.len(), 3);
+    }
+
+    #[test]
+    fn a_wide_character_row_places_its_id_at_the_right_cell() {
+        let rows = with_ids(&[row("  note \"中中中\"", Some("2.1"))], 24);
+        let plain = strip_marks(&rows[0]);
+        assert_eq!(plain.width(), 24, "{plain:?}");
+        assert!(plain.ends_with(" 2.1"), "{plain:?}");
+    }
+
+    #[test]
+    fn a_narrow_width_shows_no_ids() {
+        let lines = vec![StepLine::step("  read ❯ ls".into(), "12.3.4", false)];
+        assert_eq!(id_budget(&lines, 10), None);
+        assert_eq!(id_budget(&lines, 4), None);
+        assert_eq!(id_budget(&lines, 40), Some(32));
+        assert_eq!(id_budget(&[], 40), None);
+    }
+
+    #[test]
+    fn a_long_prose_row_wraps_and_keeps_its_id_on_the_first_row() {
+        let lines = vec![StepLine::step(
+            "  assert replicas >= 2 else \"the deployment has too few replicas to roll\"".into(),
+            "3.1",
+            true,
+        )];
+        let rows = wrap_lines(&lines, 30);
+        assert!(rows.len() > 1, "{rows:?}");
+        assert_eq!(rows[0].1.as_deref(), Some("3.1"));
+        assert!(
+            rows[1..]
+                .iter()
+                .all(|(text, id)| id.is_none() && text.starts_with("    "))
+        );
+        assert!(rows.iter().all(|(text, _)| text.width() <= 30), "{rows:?}");
+        // `>=` is no placeholder: the row still breaks after it.
+        assert!(rows[0].0.contains(">= 2"), "{rows:?}");
+    }
+
+    #[test]
+    fn a_wrap_never_splits_a_placeholder_or_a_mark() {
+        let text = format!(
+            "  note \"one two {VALUE_OPEN}a b c d{VALUE_CLOSE} <commit ← 2.5> «secret:x y»\""
+        );
+        for width in 8..40 {
+            for part in wrap_row(&text, width) {
+                assert_eq!(
+                    part.matches(VALUE_OPEN).count(),
+                    part.matches(VALUE_CLOSE).count(),
+                    "{part:?}"
+                );
+                assert_eq!(
+                    part.matches('<').count(),
+                    part.matches('>').count(),
+                    "{part:?}"
+                );
+                assert_eq!(
+                    part.matches('«').count(),
+                    part.matches('»').count(),
+                    "{part:?}"
+                );
+            }
+        }
+        // A row with no place to break stays whole.
+        assert_eq!(wrap_row("  k8s.restart(aaaaaaaaaaaaaaaa)", 10).len(), 1);
+    }
+
+    #[test]
+    fn a_line_holding_a_break_splits_into_rows_and_keeps_its_id() {
+        let rows = split_rows(vec![StepLine::step(
+            "  assert ok else \"first\nsecond\"".into(),
+            "1.4",
+            true,
+        )]);
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].id.as_deref(), Some("1.4"));
+        assert_eq!(rows[1], StepLine::detail("second\"".into()));
     }
 
     #[test]

@@ -14,7 +14,9 @@ use std::sync::OnceLock;
 
 use regex::Regex;
 
-use crate::render::{PREFIX_CLOSE, PREFIX_OPEN, VALUE_CLOSE, VALUE_OPEN, strip_marks};
+use crate::render::{
+    ID_CLOSE, ID_OPEN, PREFIX_CLOSE, PREFIX_OPEN, VALUE_CLOSE, VALUE_OPEN, strip_marks,
+};
 use crate::run::Mark;
 use crate::view::{Quote, quote_scan, quote_step};
 
@@ -268,11 +270,18 @@ impl Theme {
             if i > 0 {
                 out.push('\n');
             }
+            // A step's id sits at the row's right edge, after padding: the row is colored
+            // without them, and the id is dim.
+            let (line, tail) = split_id(line);
             let command = if continues {
                 self.continuation(line, &mut out)
             } else {
                 self.line(line, &mut out)
             };
+            if let Some((gap, id)) = tail {
+                out.push_str(gap);
+                self.paint(Role::Faint, id, &mut out);
+            }
             continues = command && strip_marks(line).ends_with(" \\");
         }
         out
@@ -367,7 +376,8 @@ impl Theme {
 
     /// A step's line in the plan pane, from [`crate::render::step_lines`]. The step running
     /// now keeps its full colors; the rest are dim. The mark takes the two columns before
-    /// the step id. The line must already be redacted.
+    /// the step's text; the id goes at the right edge, added by the caller. The line must
+    /// already be redacted.
     pub fn pane_step(self, mark: Mark, line: &str) -> String {
         let pad = line.len() - line.trim_start_matches(' ').len();
         let role = match mark {
@@ -387,23 +397,17 @@ impl Theme {
         }
         let mut rest = String::new();
         if let Some(c) = patterns().planned_command.captures(line) {
-            // A command drops its kind in the pane: `3.2 cmd`, or `3.2 ⚠ cmd` if it mutates.
-            let mutating = c[3].ends_with("mutate");
+            // A command drops its kind in the pane: `cmd`, or `⚠ cmd` if it mutates.
+            let mutating = c[2].ends_with("mutate");
             let current = mark == Mark::Current;
-            self.paint(
-                if current { Role::Dim } else { Role::Faint },
-                &c[2],
-                &mut rest,
-            );
-            rest.push(' ');
             if mutating {
                 self.paint(Role::Warn, self.icons.glyph(None), &mut rest);
                 rest.push(' ');
             }
             if current {
-                self.command(&c[4], true, &mut rest);
+                self.command(&c[3], true, &mut rest);
             } else {
-                self.paint(Role::Faint, &strip_marks(&c[4]), &mut rest);
+                self.paint(Role::Faint, &strip_marks(&c[3]), &mut rest);
             }
         } else if mark == Mark::Current {
             // The highlighter needs the indent to know the line; it writes it back as is.
@@ -626,25 +630,19 @@ impl Theme {
             return true;
         } else if let Some(c) = p.planned_command.captures(line) {
             out.push_str(&c[1]);
-            self.paint(Role::Dim, &c[2], out);
-            out.push_str("  ");
-            self.paint(Role::Keyword, &c[3], out);
+            self.paint(Role::Keyword, &c[2], out);
             out.push(' ');
             self.paint(Role::Prompt, "❯", out);
             out.push(' ');
-            self.command(&c[4], true, out);
+            self.command(&c[3], true, out);
             return true;
         } else if let Some(c) = p.planned_step.captures(line) {
             out.push_str(&c[1]);
-            self.paint(Role::Dim, &c[2], out);
-            out.push_str("  ");
-            self.paint(Role::Keyword, &c[3], out);
-            self.inline(&c[4], None, Text::Strings, out);
+            self.paint(Role::Keyword, &c[2], out);
+            self.inline(&c[3], None, Text::Strings, out);
         } else if let Some(c) = p.call.captures(line) {
             out.push_str(&c[1]);
-            self.paint(Role::Dim, &c[2], out);
-            out.push_str("  ");
-            self.inline(&c[3], None, Text::Strings, out);
+            self.inline(&c[2], None, Text::Strings, out);
         } else if let Some(c) = p.detail.captures(line) {
             out.push_str(&c[1]);
             match &c[2] {
@@ -958,6 +956,17 @@ struct Patterns {
     inline: Regex,
 }
 
+/// A row and the step id at its right edge, if it has one: `(row, Some((gap, id)))`, where
+/// `gap` is the padding before the id, as [`crate::render::with_ids`] writes it.
+fn split_id(line: &str) -> (&str, Option<(&str, &str)>) {
+    let Some(open) = line.find(ID_OPEN) else {
+        return (line, None);
+    };
+    let id = line[open + ID_OPEN.len_utf8()..].trim_end_matches(ID_CLOSE);
+    let row = line[..open].trim_end_matches(' ');
+    (row, Some((&line[row.len()..open], id)))
+}
+
 fn patterns() -> &'static Patterns {
     static PATTERNS: OnceLock<Patterns> = OnceLock::new();
     PATTERNS.get_or_init(|| {
@@ -985,16 +994,16 @@ fn patterns() -> &'static Patterns {
             stage_end: re(r"^(\s*)✓ ((?:stage \d+|preflight) done(?: · .*)?)$"),
             // A command as it runs: `  2.1 ❯ echo hi`.
             ran: re(r"^(\s*)(\d+(?:\.\d+)*) ❯ (.*)$"),
-            // A command in a plan or at a gate: `  2.1  read ❯ echo hi`.
+            // A command in a plan or at a gate: `  read ❯ echo hi`. Its id is not in the text.
             planned_command: re(
-                r"^(\s*)(\d+(?:\.\d+)*)  (read|mutate|script read|script mutate|interactive) ❯ (.*)$",
+                r"^(\s*)(read|mutate|script read|script mutate|interactive) ❯ (.*)$",
             ),
-            // Any other step in a plan or at a gate: `  2.2  when x == "y"`.
+            // Any other step in a plan or at a gate: `  when x == "y"`.
             planned_step: re(
-                r"^(\s*)(\d+(?:\.\d+)*)  (when|each|poll|note|warn|record|confirm|ask|assert)\b(.*)$",
+                r"^(\s*)(when|each|poll|note|warn|record|confirm|ask|assert)\b(.*)$",
             ),
-            // A template call: `  3  aws.identity() as me`.
-            call: re(r"^(\s*)(\d+(?:\.\d+)*)  (.*)$"),
+            // A template call: `  aws.identity() as me`.
+            call: re(r"^(\s*)([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\(.*)$"),
             // Lines under a step: captures, expects, `env`, a poll's `until` and `fail`.
             detail: re(r"^(\s+)(→|\?|expect:|env|until|fail)(\s.*)$"),
             // Outcomes: `✓ done`, `✗ failed`, `■ cancelled`, `⚠ warning`.
@@ -1132,7 +1141,7 @@ mod tests {
         let exe = "\x1b[1;38;2;242;244;248m";
         let shown = TRUE.lines("  2.1 ❯ git status");
         assert!(shown.contains(&format!("{exe}git\x1b[0m")), "{shown:?}");
-        let shown = TRUE.lines("  2.1  read ❯ ./scripts/run.sh x");
+        let shown = TRUE.lines("  read ❯ ./scripts/run.sh x");
         assert!(
             shown.contains(&format!(
                 "\x1b[38;2;123;124;126m./scripts/\x1b[0m{exe}run.sh"
@@ -1189,36 +1198,33 @@ mod tests {
     }
 
     #[test]
-    fn pane_lines_put_the_mark_before_the_id() {
-        let line = "    2.1  read ❯ echo hi";
+    fn pane_lines_put_the_mark_before_the_step() {
+        let line = "    read ❯ echo hi";
         assert_eq!(
             strip_ansi(&TRUE.pane_step(Mark::Current, line)),
-            "  ▶ 2.1 echo hi"
+            "  ▶ echo hi"
         );
-        assert_eq!(Theme::PLAIN.pane_step(Mark::Done, line), "  ✓ 2.1 echo hi");
-        assert_eq!(
-            Theme::PLAIN.pane_step(Mark::Pending, line),
-            "    2.1 echo hi"
-        );
+        assert_eq!(Theme::PLAIN.pane_step(Mark::Done, line), "  ✓ echo hi");
+        assert_eq!(Theme::PLAIN.pane_step(Mark::Pending, line), "    echo hi");
         // A mutating step, plain or as a script, gets the mutate mark.
-        let mutate = "    2.2  mutate ❯ touch x";
+        let mutate = "    mutate ❯ touch x";
         assert_eq!(
             strip_ansi(&TRUE.pane_step(Mark::Current, mutate)),
-            "  ▶ 2.2 ⚠ touch x"
+            "  ▶ ⚠ touch x"
         );
         assert_eq!(
-            Theme::PLAIN.pane_step(Mark::Pending, "    2.3  script mutate ❯ ./x.sh"),
-            "    2.3 ⚠ ./x.sh"
+            Theme::PLAIN.pane_step(Mark::Pending, "    script mutate ❯ ./x.sh"),
+            "    ⚠ ./x.sh"
         );
         let nerd = TRUE.with_icons(Icons::Nerd);
         assert_eq!(
             strip_ansi(&nerd.pane_step(Mark::Current, mutate)),
-            "  \u{f04b} 2.2 \u{f071} touch x"
+            "  \u{f04b} \u{f071} touch x"
         );
         // A step that is not a command keeps its words.
         assert_eq!(
-            Theme::PLAIN.pane_step(Mark::Pending, "    2.4  when ok"),
-            "    2.4  when ok"
+            Theme::PLAIN.pane_step(Mark::Pending, "    when ok"),
+            "    when ok"
         );
         assert_eq!(
             Theme::PLAIN.pane_stage(Mark::Done, "1/4 Check", "3s"),

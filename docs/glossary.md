@@ -241,7 +241,8 @@ the report. Code: `Say`.
 ### Plan pane
 
 The lines under the run log while a stage runs: the stages that ended, the current stage with
-the step running now marked `▶`, and the stages to come. It takes about a third of the
+the step running now marked `▶`, and the stages to come. Each step's number sits dim at the
+right edge. It takes about a third of the
 terminal, is drawn only in a live terminal view, and is erased when the stage ends. Code:
 `Screen::set_pane`, `pane::Plan`.
 

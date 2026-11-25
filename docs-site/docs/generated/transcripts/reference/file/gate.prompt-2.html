@@ -20,8 +20,8 @@
 <span class="k-border">───────────────────────────────────────────────────────────────────────────────────────────────────</span>
 <span class="k-border">━━</span> <span class="k-fg-dim">Stage 1/1</span> <span class="k-border">·</span> <span class="k-bold">Roll</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span>
 
-  <span class="k-fg-dim">1.1</span>  <span class="k-blue">mutate</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> set image <span class="k-fg-dim">deployment/</span>api api=<span class="k-cyan">registry.example.com/api:2.4.0</span> <span class="k-blue">-n</span> shop
-  <span class="k-fg-dim">1.2</span>  <span class="k-blue">read</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> rollout status <span class="k-fg-dim">deployment/</span>api <span class="k-blue">-n</span> shop <span class="k-blue">--timeout</span> 5m
+  <span class="k-blue">mutate</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> set image <span class="k-fg-dim">deployment/</span>api api=<span class="k-cyan">registry.example.com/api:2.4.0</span> <span class="k-blue">-n</span> shop           <span class="k-comment">1.1</span>
+  <span class="k-blue">read</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> rollout status <span class="k-fg-dim">deployment/</span>api <span class="k-blue">-n</span> shop <span class="k-blue">--timeout</span> 5m                              <span class="k-comment">1.2</span>
 <span class="k-blue k-bold">╭─────────────────────────────────────────────────────────────────────────────────────────────────╮</span>
 <span class="k-blue k-bold">│</span> <span class="k-magenta">?</span> <span class="k-bold">Replace registry.example.com/api:2.3.1 with registry.example.com/api:2.4.0?</span> <span class="k-fg-dim">[y/N · Y all reads ·</span>
  <span class="k-fg-dim">s skip · v values · f full · l legend]</span>
