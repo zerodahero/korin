@@ -882,6 +882,15 @@ pub fn step_lines(
     }
 }
 
+/// `env file` paths as the wizard wrote them, quoted and comma-separated.
+pub fn env_file_list(files: &[crate::ir::EnvFile]) -> String {
+    files
+        .iter()
+        .map(|f| format!("\"{}\"", escape_controls(&f.written)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// A stage's `gate` text for its tags line in the plan, such as `; gate "Ship it?"`.
 fn gate_tag(program: &Program, stage: &crate::ir::Stage) -> String {
     stage.gate.as_ref().map_or_else(String::new, |text| {
@@ -922,6 +931,9 @@ pub fn plan(program: &Program, width: usize) -> String {
     if !params.is_empty() {
         out.push(format!("params: {}", params.join(", ")));
     }
+    if !program.env_files.is_empty() {
+        out.push(format!("env files: {}", env_file_list(&program.env_files)));
+    }
     if let Some(preflight) = &program.preflight {
         out.push(String::new());
         let gated = program.gates == GateMode::All || preflight.mutating;
@@ -942,6 +954,12 @@ pub fn plan(program: &Program, width: usize) -> String {
             },
             gate_tag(program, preflight),
         ));
+        if !preflight.env_files.is_empty() {
+            out.push(format!(
+                "  env files: {}",
+                env_file_list(&preflight.env_files)
+            ));
+        }
         for step in &preflight.steps {
             step_lines(program, step, 1, &Placeholders, Some(width), &mut out);
         }
@@ -978,8 +996,13 @@ pub fn plan(program: &Program, width: usize) -> String {
             ""
         };
         let gate = gate_tag(program, stage);
+        let env = if stage.env_files.is_empty() {
+            String::new()
+        } else {
+            format!("; env files {}", env_file_list(&stage.env_files))
+        };
         out.push(format!(
-            "  {}, {}; {from}{skip}{retry}{gate}",
+            "  {}, {}; {from}{skip}{retry}{gate}{env}",
             if stage.mutating {
                 "mutating"
             } else {

@@ -15,6 +15,7 @@ Wizard {
                 "aws" @ 121..124,
             ],
         ),
+        env_files: [],
     },
     uses: [
         Use {
@@ -81,6 +82,7 @@ Wizard {
             skip: None,
             retry: None,
             gate: None,
+            env_files: [],
             steps: [
                 Call(
                     Call {
@@ -138,6 +140,7 @@ Wizard {
             skip: None,
             retry: None,
             gate: None,
+            env_files: [],
             steps: [
                 Call(
                     Call {
@@ -229,6 +232,7 @@ Wizard {
             skip: None,
             retry: None,
             gate: None,
+            env_files: [],
             steps: [
                 Command(
                     Command {
@@ -375,6 +379,7 @@ Wizard {
             skip: None,
             retry: None,
             gate: None,
+            env_files: [],
             steps: [
                 Command(
                     Command {

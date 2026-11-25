@@ -18,6 +18,7 @@ Wizard {
                 "./scripts/fix.sh" @ 63..79,
             ],
         ),
+        env_files: [],
     },
     uses: [
         Use {
@@ -79,6 +80,7 @@ Wizard {
             skip: None,
             retry: None,
             gate: None,
+            env_files: [],
             steps: [
                 Say {
                     kind: Note,

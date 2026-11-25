@@ -92,6 +92,8 @@ pub struct Header {
     pub mode_span: Option<Span>,
     pub unattended: Option<Span>,
     pub allow: Option<Vec<Spanned<String>>>,
+    /// The header's `env file "<path>"` lines, in order.
+    pub env_files: Vec<Spanned<String>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -148,6 +150,8 @@ pub struct Stage {
     pub retry: Option<Span>,
     /// The stage's `gate "<text>"` line, if any: the question its gate asks.
     pub gate: Option<Interpolated>,
+    /// The stage's `env file "<path>"` lines, in order.
+    pub env_files: Vec<Spanned<String>>,
     pub steps: Vec<Step>,
     pub span: Span,
 }

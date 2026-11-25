@@ -578,6 +578,9 @@ struct Runner<'p> {
     /// What the condition being evaluated read as `env.NAME`, in order: for an assert's
     /// failure detail and its journal event. Never the values.
     env_reads: RefCell<Vec<EnvRead>>,
+    /// The env files in scope, as the condition being evaluated first read them: loaded on
+    /// its first `env.NAME` read, so one condition sees one version of each file.
+    env_snapshot: RefCell<Option<EnvFiles>>,
     /// Whether the operator has set or cleared any value by hand.
     hand_set: bool,
     /// The names the current stage has set or cleared so far, for the values view.
@@ -751,6 +754,7 @@ impl<'p> Runner<'p> {
             in_stage: false,
             all_reads: false,
             env_reads: RefCell::new(Vec::new()),
+            env_snapshot: RefCell::new(None),
             hand_set: false,
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
@@ -1256,6 +1260,21 @@ impl<'p> Runner<'p> {
         let mut lines = vec![self.opts.theme.lines(&rule)];
         if self.p.mode != Mode::Guide && !stage.steps.is_empty() {
             lines.push(String::new());
+            // Where `env.NAME` looks, after the environment: this stage's files, then the
+            // header's.
+            let files: Vec<ir::EnvFile> = stage
+                .env_files
+                .iter()
+                .chain(&self.p.env_files)
+                .cloned()
+                .collect();
+            if !files.is_empty() && stage_reads_env(&stage.steps) {
+                lines.push(
+                    self.opts
+                        .theme
+                        .lines(&format!("  env files: {}", render::env_file_list(&files))),
+                );
+            }
             lines.extend(self.preview_lines(&stage.steps.iter().collect::<Vec<_>>()));
         }
         lines
@@ -4605,34 +4624,73 @@ impl<'p> Runner<'p> {
     /// Evaluates the root of a condition. Its `env.NAME` reads start afresh here.
     fn eval_condition(&self, e: &Expr) -> Result<bool, Stop> {
         self.env_reads.borrow_mut().clear();
+        self.env_snapshot.borrow_mut().take();
         self.eval_bool(e)
     }
 
-    /// The value `env.NAME` reads: the process environment, or `""` when unset.
+    /// The value `env.NAME` reads. The process environment comes first, then the current
+    /// stage's env files in order, then the header's, as dotenv loads them: the first source
+    /// that has the name wins, even with an empty value. `""` when none has it.
     fn env_value(&self, name: &str) -> Result<String, Stop> {
-        let value = match std::env::var_os(name) {
-            Some(raw) => Some(
-                raw.into_string()
-                    .map_err(|_| Stop::failed(format!("`env.{name}` is not valid UTF-8")))?,
-            ),
-            None => None,
-        };
-        let state = match &value {
-            Some(v) if v.is_empty() => EnvState::Empty,
+        let files = self.env_files_now()?;
+        let mut hits: Vec<(String, String)> = Vec::new();
+        if let Some(raw) = std::env::var_os(name) {
+            let value = raw
+                .into_string()
+                .map_err(|_| Stop::failed(format!("`env.{name}` is not valid UTF-8")))?;
+            hits.push(("the environment".to_string(), value));
+        }
+        for (written, entries) in files.iter() {
+            if let Some(value) = entries.get(name) {
+                hits.push((written.clone(), value.clone()));
+            }
+        }
+        let mut hits = hits.into_iter();
+        let first = hits.next();
+        let over: Vec<String> = hits.map(|(source, _)| source).collect();
+        let state = match &first {
+            Some((_, v)) if v.is_empty() => EnvState::Empty,
             Some(_) => EnvState::Set,
             None => EnvState::Unset,
         };
-        let source = value.as_ref().map(|_| "the environment".to_string());
         let mut reads = self.env_reads.borrow_mut();
         if !reads.iter().any(|r| r.name == name) {
             reads.push(EnvRead {
                 name: name.to_string(),
                 state,
-                source,
-                over: Vec::new(),
+                source: first.as_ref().map(|(source, _)| source.clone()),
+                over,
             });
         }
-        Ok(value.unwrap_or_default())
+        Ok(first.map(|(_, value)| value).unwrap_or_default())
+    }
+
+    /// The env files in scope for the current stage, read once per condition: the stage's own
+    /// lines, then the header's. A file that is missing, unreadable or not a regular file
+    /// fails the step, whatever the environment holds.
+    fn env_files_now(&self) -> Result<EnvFiles, Stop> {
+        if let Some(files) = self.env_snapshot.borrow().as_ref() {
+            return Ok(std::rc::Rc::clone(files));
+        }
+        let stage = (self.stage_now > 0 || self.p.preflight.is_some())
+            .then(|| self.p.stage(self.stage_now));
+        let lines = stage
+            .map(|s| s.env_files.as_slice())
+            .unwrap_or_default()
+            .iter()
+            .chain(&self.p.env_files);
+        let mut files = Vec::new();
+        for line in lines {
+            let fail = |what: String| {
+                let at = stage.map_or_else(String::new, |s| format!(" ({})", s.name()));
+                Stop::failed(format!("env file {} {what}{at}", line.written))
+            };
+            let text = read_env_file(&line.path).map_err(fail)?;
+            files.push((line.written.clone(), crate::dotenv::parse(&text)));
+        }
+        let files = std::rc::Rc::new(files);
+        *self.env_snapshot.borrow_mut() = Some(std::rc::Rc::clone(&files));
+        Ok(files)
     }
 
     fn eval_bool(&self, e: &Expr) -> Result<bool, Stop> {
@@ -4669,6 +4727,59 @@ impl<'p> Runner<'p> {
             Expr::Num(_) | Expr::Env(_) | Expr::EnvExists(_) => None,
         }
     }
+}
+
+/// The env files in scope as one condition read them: each path as written, with its entries.
+type EnvFiles = std::rc::Rc<Vec<(String, HashMap<String, String>)>>;
+
+/// Whether any condition in these steps reads `env.NAME`.
+fn stage_reads_env(steps: &[Step]) -> bool {
+    fn reads(e: &Expr) -> bool {
+        match e {
+            Expr::Env(_) | Expr::EnvExists(_) => true,
+            Expr::Or(a, b) | Expr::And(a, b) | Expr::Cmp(_, a, b) | Expr::In(a, b) => {
+                reads(a) || reads(b)
+            }
+            Expr::Not(inner) | Expr::Regex(inner, _) => reads(inner),
+            Expr::List(items) => items.iter().any(reads),
+            Expr::Exists(_) | Expr::Sym(_) | Expr::Str(_) | Expr::Num(_) => false,
+        }
+    }
+    steps.iter().any(|step| match &step.kind {
+        StepKind::Assert { cond, .. } => reads(cond),
+        StepKind::When { cond, body } => reads(cond) || stage_reads_env(body),
+        StepKind::Poll {
+            body, until, fail, ..
+        } => reads(until) || fail.as_ref().is_some_and(reads) || stage_reads_env(body),
+        StepKind::Each { body, .. } | StepKind::Call { body, .. } => stage_reads_env(body),
+        _ => false,
+    })
+}
+
+/// An env file's text. It opens without blocking and must be a regular file, checked on the
+/// opened handle, so a FIFO or a device in its place never stalls the run. The error says
+/// what went wrong, to follow the file's name.
+fn read_env_file(path: &Path) -> Result<String, String> {
+    use std::io::Read as _;
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::fcntl::OFlag::O_NONBLOCK.bits())
+        .open(path)
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound => "does not exist".to_string(),
+            _ => format!("cannot be read: {e}"),
+        })?;
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("cannot be read: {e}"))?;
+    if !meta.is_file() {
+        return Err("is not a regular file".into());
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text)
+        .map_err(|e| format!("cannot be read: {e}"))?;
+    Ok(text)
 }
 
 /// Whether an `env.NAME` read found a value.

@@ -2895,3 +2895,36 @@ fn skipping_the_stage_a_gate_line_reads_from_skips_its_stage_too() {
     assert_eq!(s.wait(), 0, "{}", s.text());
     assert!(!marker(dir.path(), "marked-used").exists());
 }
+
+// ---- env files ----
+
+#[test]
+fn a_retry_reads_an_env_file_fixed_after_the_failure() {
+    let dir = setup(
+        concat!(
+            "env file \"h.env\"\n",
+            "stage \"a\"\n  retry\n  env file \"s.env\"\n",
+            "  assert env.KORIN_T_X == \"1\" else \"X is not 1\"\n",
+            "  mutate true\n",
+        ),
+        &[],
+    );
+    std::fs::write(dir.path().join("h.env"), "KORIN_T_X=0\n").unwrap();
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    assert!(
+        s.text().contains("env files: \"s.env\", \"h.env\""),
+        "{}",
+        s.text()
+    );
+    s.answer("y");
+    s.wait_for("R retry stage");
+    assert!(
+        s.text().contains("env file s.env does not exist (stage 1)"),
+        "{}",
+        s.text()
+    );
+    std::fs::write(dir.path().join("s.env"), "KORIN_T_X=1\n").unwrap();
+    key(&mut s, "r");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}

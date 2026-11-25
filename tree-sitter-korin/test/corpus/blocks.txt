@@ -230,11 +230,13 @@ skip lines
 
 korin 1
 title "t"
+env file ".env"
 preflight
   skip never
   read true
 stage "one"
   skip also "two", "three"
+  env file "../app/.env"
   read true
 stage "two"
   skip ends
@@ -253,6 +255,8 @@ stage "three"
     (integer))
   (title
     (string))
+  (env_file
+    (string))
   (preflight
     (stage_body
       (skip)
@@ -263,6 +267,8 @@ stage "three"
     (stage_body
       (skip
         (string)
+        (string))
+      (env_file
         (string))
       (command
         (word))))

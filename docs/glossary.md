@@ -215,6 +215,15 @@ its value. Code: `Expr::Env`, `Expr::EnvExists`.
 - UI label: `env.NAME`
 - Avoid: env var (as a code name)
 
+### Env file
+
+An `env file "<path>"` line, in the header or before a stage's steps: a dotenv file that
+`env.NAME` reads after the environment. Never passed to commands. Code: `ir::EnvFile`,
+`crate::dotenv`.
+
+- UI label: env file
+- Avoid: dotenv (as a code name for the line), env source
+
 ### Exe
 
 The program a command runs, resolved once before stage 1.

@@ -1,0 +1,13 @@
+<pre class="k-term"><code><span class="k-border">╭─</span> <span class="k-blue k-bold">korin</span> <span class="k-border">─</span> <span class="k-bold">Run the smoke tests</span> <span class="k-border">─</span> <span class="k-cyan">~/project</span> <span class="k-border">─</span> <span class="k-fg-dim">1 stage</span>
+<span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run env-file.korin
+<span class="k-border">───────────────────────────────────────────────────────────────────────────────────────────────────</span>
+<span class="k-border">━━</span> <span class="k-fg-dim">Stage 1/1</span> <span class="k-border">·</span> <span class="k-bold">Smoke</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span>
+
+  <span class="k-blue">env</span> files: <span class="k-green">"smoke.env"</span>
+  <span class="k-fg-dim">1.1</span>  <span class="k-blue">assert</span> env.BASE_URL ~ /^https://app\.staging\./ else <span class="k-green">"BASE_URL does not point at staging."</span>
+  <span class="k-fg-dim">1.2</span>  <span class="k-blue">assert</span> env.API_URL ~ /^https://api\.staging\./ else <span class="k-green">"API_URL does not point at staging; fix s</span>
+<span class="k-green">moke.env."</span>
+  <span class="k-fg-dim">1.3</span>  <span class="k-blue">mutate</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> rollout restart <span class="k-fg-dim">deployment/</span>web <span class="k-blue">-n</span> shop
+<span class="k-blue k-bold">╭─────────────────────────────────────────────────────────────────────────────────────────────────╮</span>
+<span class="k-blue k-bold">│</span> <span class="k-magenta">?</span> <span class="k-bold">Run stage 1?</span> <span class="k-fg-dim">[y/N · Y all reads · s skip · v values · f full · l legend]</span>                      <span class="k-blue k-bold">│</span>
+<span class="k-blue k-bold">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span></code></pre>

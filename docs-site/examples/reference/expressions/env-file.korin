@@ -1,0 +1,8 @@
+korin 1
+title "Run the smoke tests"
+
+stage "Smoke"
+  env file "smoke.env"
+  assert env.BASE_URL ~ /^https:\/\/app\.staging\./ else "BASE_URL does not point at staging."
+  assert env.API_URL ~ /^https:\/\/api\.staging\./ else "API_URL does not point at staging; fix smoke.env."
+  mutate kubectl rollout restart deployment/web -n shop

@@ -11,6 +11,7 @@ Wizard {
         mode_span: None,
         unattended: None,
         allow: None,
+        env_files: [],
     },
     uses: [],
     params: [],
@@ -44,6 +45,7 @@ Wizard {
                     span: 35..48,
                 },
             ),
+            env_files: [],
             steps: [
                 Command(
                     Command {

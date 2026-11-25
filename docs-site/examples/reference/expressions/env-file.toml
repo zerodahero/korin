@@ -1,0 +1,4 @@
+fakes = true
+answers = ["y"]
+snapshots = [1]
+exit = 1

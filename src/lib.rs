@@ -4,6 +4,7 @@ pub mod ast;
 pub mod compile;
 pub mod config;
 pub mod diag;
+pub mod dotenv;
 pub mod fmt;
 pub mod ir;
 pub mod jq;

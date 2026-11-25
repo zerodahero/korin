@@ -27,6 +27,7 @@ are marked by indentation.
 | `mode stepwise\|guide` | No, default `stepwise` | `guide` makes a read-only walkthrough with no gates. See [Write a guide](../guides/walkthroughs.md). |
 | `unattended allowed` | No | Lets the wizard run without a terminal. See [Run in CI](../guides/ci.md). |
 | `allow <name-or-path>, ...` | No | The only executables the wizard may run. |
+| `env file "<path>"` | No, repeatable | A dotenv file that [`env.NAME`](expressions.md#environment-values) reads. See [Env files](#env-files). |
 
 Each header line may appear only once.
 
@@ -158,6 +159,38 @@ stage sets. Here the preflight finds the image that runs now:
   and a `--from` start asks for it.
 
 A stage has at most one `gate` line. The preflight may have one too.
+
+## Env files
+
+An `env file "<path>"` line names a dotenv file that a condition's
+[`env.NAME`](expressions.md#environment-values) reads, after the environment. Use it when the
+tool a stage runs reads its settings from such a file, and the wizard should check them first.
+
+```korin title="env-file.korin"
+--8<-- "docs-site/examples/reference/expressions/env-file.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/expressions/env-file.html"
+
+- **In the header**, the file applies to every stage. **Before a stage's steps**, beside
+  `skip`, `retry` and `gate`, it applies to that stage and the templates it calls. Either
+  place may have several.
+- **The path** is relative to the wizard file, like a `use` path.
+- **The order is dotenv's.** The environment comes first, then the stage's files in the order
+  written, then the header's. The first that has the name wins, even with an empty value.
+  Most dotenv loaders, such as Node.js `dotenv`, give the environment the same priority, so
+  `env.NAME` sees the value the tool will use.
+- **korin reads the file when a condition runs**, so a step earlier in the stage may write
+  it. A `retry` reads it again.
+- **A missing file fails the step**, as does one that cannot be read or is not a regular file,
+  even when the environment has the name.
+- **Commands never get the file's values.** korin only reads it for conditions; a command
+  sees the environment korin runs in, as always.
+- The file follows npm `dotenv`'s rules: `KEY=value`, an optional `export`, quotes, and `#`
+  comments. It has no `${VAR}` expansion.
+
+The asserts check the file before the step that uses it. If the file changes after the last
+check, the tool reads the new file.
 
 ## Preflight
 

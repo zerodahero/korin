@@ -737,3 +737,23 @@ fn a_bare_env_is_an_ordinary_name() {
     );
     assert_eq!(out, "ok");
 }
+
+#[test]
+fn env_file_lines_go_in_the_header_or_before_a_stages_steps() {
+    assert_eq!(
+        wizard("env file \".env\"\nstage \"a\"\n  env file \"../b.env\"\n  read true\n"),
+        "ok"
+    );
+    let out = wizard("stage \"a\"\n  read true\n  env file \".env\"\n");
+    assert!(
+        out.contains("`env file` must come before the steps of a stage or the preflight"),
+        "{out}"
+    );
+    let out = wizard("stage \"a\"\n  env X=1\n  read true\n");
+    assert!(
+        out.contains("`env` is an option and belongs indented under a command"),
+        "{out}"
+    );
+    let out = wizard("stage \"a\"\n  read true\nenv file \".env\"\n");
+    assert!(out.contains("`env` belongs in the header"), "{out}");
+}

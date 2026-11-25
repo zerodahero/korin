@@ -11,6 +11,8 @@ gates all | mutating           # optional; default all
 mode stepwise | guide          # optional; guide: read-only, no gates, a pause per stage
 unattended allowed             # optional; no confirm or interactive allowed then
 allow <program>, ...           # optional; the only programs that may run
+env file "<path>"              # optional, repeatable; a dotenv file env.NAME reads after the
+                               # environment; path relative to the .korin file
 
 use aws | rds                  # built-in modules
 use "./lib/<name>.korin" [as <alias>]
@@ -27,6 +29,7 @@ stage "<title>"
   retry                        # optional, before the steps: a failure asks r / R / q
   gate "<question>"            # optional, before the steps: the gate's question; names only
                                # values set before the stage; only on a stage with a gate
+  env file "<path>"            # optional, repeatable, before the steps; read before the header's
   <steps>
 ```
 
@@ -101,6 +104,10 @@ Matches: `exit <n>`, `exit != 0`, `signal <NAME>`, `stdout ~ /re/`, `stderr ~ /r
 `==` `!=` (text), `<` `<=` `>` `>=` (numbers), `x in ["a", "b"]` or `x in list`,
 `x ~ /re/`, `exists x`, `and`, `or`, `not`, parentheses. An expect's name is a boolean. No
 arithmetic.
+
+`env.NAME` reads an environment variable, then any `env file`: only in a condition (`when`,
+`assert`, `until`, `fail`), never in a command or text. Unset reads as `""`; `exists env.NAME`
+means set and not empty. A failed assert names where each value came from, never the value.
 
 ## Templates
 

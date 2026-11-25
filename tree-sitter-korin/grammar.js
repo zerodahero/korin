@@ -65,6 +65,7 @@ module.exports = grammar({
       $.mode,
       $.unattended,
       $.allow,
+      $.env_file,
       $.use,
       $.param,
       $.preflight,
@@ -89,6 +90,9 @@ module.exports = grammar({
       commaSep1(field('executable', alias($._list_word, $.word))),
       $._newline,
     ),
+
+    // A dotenv file that `env.NAME` reads: in the header, or leading a stage's body.
+    env_file: $ => seq('env', 'file', field('path', $.string), $._newline),
 
     use: $ => seq(
       'use',
@@ -115,10 +119,10 @@ module.exports = grammar({
 
     stage: $ => seq('stage', field('title', $.string), $._newline, field('body', $.stage_body)),
 
-    // `skip`, `retry` and `gate` lines may lead the body, in any order.
+    // `skip`, `retry`, `gate` and `env file` lines may lead the body, in any order.
     stage_body: $ => seq(
       $._indent,
-      repeat(choice($.skip, $.retry, $.gate)),
+      repeat(choice($.skip, $.retry, $.gate, $.env_file)),
       repeat1($._step),
       $._dedent,
     ),

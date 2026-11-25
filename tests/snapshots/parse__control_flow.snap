@@ -11,6 +11,7 @@ Wizard {
         mode_span: None,
         unattended: None,
         allow: None,
+        env_files: [],
     },
     uses: [],
     params: [],
@@ -21,6 +22,7 @@ Wizard {
             skip: None,
             retry: None,
             gate: None,
+            env_files: [],
             steps: [
                 When {
                     cond: And(

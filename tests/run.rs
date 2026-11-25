@@ -1218,6 +1218,199 @@ fn a_failing_env_assert_names_sources_and_never_the_value() {
     );
 }
 
+// ---- env files ----
+
+#[test]
+fn env_files_follow_dotenv_precedence() {
+    let env = Env::new();
+    env.write(
+        "h.env",
+        "KORIN_T_A=h\nKORIN_T_B=h\nKORIN_T_C=h\nKORIN_T_E=h\n",
+    );
+    env.write("s.env", "KORIN_T_B=s\nKORIN_T_C=s\nKORIN_T_E=\n");
+    env.write(
+        "w.korin",
+        concat!(
+            "korin 1\ntitle \"t\"\nunattended allowed\nenv file \"h.env\"\n",
+            "stage \"a\"\n  env file \"s.env\"\n",
+            "  assert env.KORIN_T_A == \"h\" else \"A\"\n",
+            "  assert env.KORIN_T_B == \"s\" else \"B\"\n",
+            "  assert env.KORIN_T_C == \"p\" else \"C\"\n",
+            "  assert not exists env.KORIN_T_E else \"E\"\n",
+            "stage \"b\"\n",
+            "  assert env.KORIN_T_B == \"h\" else \"B in b\"\n",
+            "  assert env.KORIN_T_C == \"nope\" else \"C is wrong\"\n",
+        ),
+    );
+    let out = env.run_yes_env(&[], &[("KORIN_T_C", "p")]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(out.text.contains("C is wrong"), "{}", out.text);
+    assert!(
+        out.text
+            .contains("env.KORIN_T_C: set, from the environment, over h.env"),
+        "{}",
+        out.text
+    );
+}
+
+#[test]
+fn an_empty_value_wins_and_says_so() {
+    let env = Env::new();
+    env.write("s.env", "KORIN_T_E=\n");
+    env.write("h.env", "KORIN_T_E=h\n");
+    env.write(
+        "w.korin",
+        concat!(
+            "korin 1\ntitle \"t\"\nunattended allowed\nenv file \"h.env\"\n",
+            "stage \"a\"\n  env file \"s.env\"\n",
+            "  assert exists env.KORIN_T_E else \"E is empty\"\n",
+        ),
+    );
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text
+            .contains("env.KORIN_T_E: set but empty, from s.env, over h.env"),
+        "{}",
+        out.text
+    );
+}
+
+#[test]
+fn a_missing_env_file_fails_even_when_the_environment_has_the_name() {
+    let env = Env::new();
+    env.write(
+        "w.korin",
+        concat!(
+            "korin 1\ntitle \"t\"\nunattended allowed\nenv file \"gone.env\"\n",
+            "stage \"a\"\n",
+            "  when \"a\" == \"a\" or env.KORIN_T_X == \"1\"\n    note \"short circuit read no file\"\n",
+            "  assert env.KORIN_T_X == \"1\" else \"X\"\n",
+        ),
+    );
+    let out = env.run_yes_env(&[], &[("KORIN_T_X", "1")]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text.contains("short circuit read no file"),
+        "{}",
+        out.text
+    );
+    assert!(
+        out.text
+            .contains("env file gone.env does not exist (stage 1)"),
+        "{}",
+        out.text
+    );
+}
+
+#[test]
+fn an_env_file_is_read_when_the_condition_runs() {
+    let env = Env::new();
+    env.script(
+        "bin/writeenv",
+        "#!/bin/sh\nprintf 'KORIN_T_W=yes\\n' > \"$PWD/later.env\"\n",
+    );
+    env.script(
+        "bin/bump",
+        "#!/bin/sh\nn=$(cat \"$PWD/n\" 2>/dev/null || echo 0)\nn=$((n+1))\necho $n > \"$PWD/n\"\nprintf 'KORIN_T_N=%s\\n' $n > \"$PWD/p.env\"\n",
+    );
+    env.write("p.env", "KORIN_T_N=0\n");
+    env.write(
+        "w.korin",
+        concat!(
+            "korin 1\ntitle \"t\"\nunattended allowed\n",
+            "stage \"a\"\n  env file \"later.env\"\n",
+            "  mutate writeenv\n",
+            "  assert env.KORIN_T_W == \"yes\" else \"W\"\n",
+            "stage \"b\"\n  env file \"p.env\"\n",
+            "  poll every 1s for 20s\n    read bump\n",
+            "    until env.KORIN_T_N == \"3\"\n    fail env.KORIN_T_N == \"9\"\n",
+        ),
+    );
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert_eq!(std::fs::read_to_string(env.path("n")).unwrap().trim(), "3");
+}
+
+#[test]
+fn a_template_reads_the_env_files_of_the_stage_that_calls_it() {
+    let env = Env::new();
+    env.write("a.env", "KORIN_T_WHO=a\n");
+    env.write("b.env", "KORIN_T_WHO=b\n");
+    env.write(
+        "lib.korin",
+        "define who(name)\n  assert env.KORIN_T_WHO == \"{name}\" else \"not {name}\"\n",
+    );
+    env.write(
+        "w.korin",
+        concat!(
+            "korin 1\ntitle \"t\"\nunattended allowed\nuse \"./lib.korin\"\n",
+            "stage \"a\"\n  env file \"a.env\"\n  lib.who(a)\n",
+            "stage \"b\"\n  env file \"b.env\"\n  lib.who(b)\n",
+        ),
+    );
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 0, "{}", out.text);
+}
+
+#[test]
+fn an_env_file_that_is_not_a_regular_file_fails_at_once() {
+    let env = Env::new();
+    std::fs::create_dir_all(env.path("dir.env")).unwrap();
+    let fifo = env.path("fifo.env");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    for (file, what) in [
+        (
+            "dir.env",
+            "env file dir.env is not a regular file (stage 1)",
+        ),
+        (
+            "fifo.env",
+            "env file fifo.env is not a regular file (stage 1)",
+        ),
+    ] {
+        env.write(
+            "w.korin",
+            &format!(
+                "korin 1\ntitle \"t\"\nunattended allowed\nstage \"a\"\n  env file \"{file}\"\n  assert env.KORIN_T_X == \"\" else \"X\"\n"
+            ),
+        );
+        let out = env.run_yes(&[]);
+        assert_eq!(out.code, 1, "{}", out.text);
+        assert!(out.text.contains(what), "{}", out.text);
+        assert!(out.elapsed < Duration::from_secs(5), "{:?}", out.elapsed);
+    }
+    // A file swapped for a FIFO between two poll tries fails the second try at once.
+    env.write("swap.env", "KORIN_T_N=0\n");
+    env.script(
+        "bin/swap",
+        "#!/bin/sh\nif [ -f \"$PWD/once\" ]; then rm -f \"$PWD/swap.env\"; mkfifo \"$PWD/swap.env\"; fi\ntouch \"$PWD/once\"\n",
+    );
+    env.write(
+        "w.korin",
+        concat!(
+            "korin 1\ntitle \"t\"\nunattended allowed\n",
+            "stage \"a\"\n  env file \"swap.env\"\n",
+            "  poll every 1s for 30s\n    read swap\n    until env.KORIN_T_N == \"never\"\n",
+        ),
+    );
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text
+            .contains("env file swap.env is not a regular file (stage 1)"),
+        "{}",
+        out.text
+    );
+    assert!(out.elapsed < Duration::from_secs(10), "{:?}", out.elapsed);
+}
+
 #[test]
 fn json_escaped_param_secret_is_redacted() {
     let env = Env::new();

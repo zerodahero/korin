@@ -41,15 +41,14 @@ See [Values in a filter](captures.md#values-in-a-filter).
 `env.NAME` reads an environment variable when the condition runs. It works only in a condition:
 a `when`, an `assert`, or a poll's `until` or `fail`.
 
-```korin
-stage "Check the target"
-  assert exists env.API_URL else "API_URL is not set."
-  assert env.API_URL ~ /^https:\/\/api\.staging\./ else "API_URL does not point at staging."
-  when env.CI == "true"
-    note "Running in CI."
+```korin title="env.korin"
+--8<-- "docs-site/examples/reference/expressions/env.korin"
 ```
 
+--8<-- "docs-site/docs/generated/transcripts/reference/expressions/env.html"
+
 - **An unset variable** reads as `""`.
+- **An [env file](file.md#env-files)** adds a dotenv file to read after the environment.
 - **`exists env.NAME`** is true when the variable is set and not empty.
 - **The value never shows.** A gate shows `env.API_URL` by name. A failed `assert` says, for
   each variable its condition read, whether it was set and where from, as in

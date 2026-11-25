@@ -39,6 +39,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "env_file"
+        },
+        {
+          "type": "SYMBOL",
           "name": "use"
         },
         {
@@ -227,6 +231,31 @@
               }
             }
           ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_newline"
+        }
+      ]
+    },
+    "env_file": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "env"
+        },
+        {
+          "type": "STRING",
+          "value": "file"
+        },
+        {
+          "type": "FIELD",
+          "name": "path",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
         },
         {
           "type": "SYMBOL",
@@ -429,6 +458,10 @@
               {
                 "type": "SYMBOL",
                 "name": "gate"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "env_file"
               }
             ]
           }

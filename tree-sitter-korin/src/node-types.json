@@ -634,6 +634,22 @@
     }
   },
   {
+    "type": "env_file",
+    "named": true,
+    "fields": {
+      "path": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "exists",
     "named": true,
     "fields": {
@@ -1302,6 +1318,10 @@
           "named": true
         },
         {
+          "type": "env_file",
+          "named": true
+        },
+        {
           "type": "gates",
           "named": true
         },
@@ -1376,6 +1396,10 @@
       "types": [
         {
           "type": "_step",
+          "named": true
+        },
+        {
+          "type": "env_file",
           "named": true
         },
         {

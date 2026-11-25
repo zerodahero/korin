@@ -485,6 +485,7 @@ impl Compiler {
                 skip: ir::SkipRule::Free,
                 retry: preflight.retry.is_some(),
                 gate,
+                env_files: env_files(&ctx.file, &preflight.env_files),
                 mutating: steps_mutating(&steps),
                 steps,
                 loc: ctx.loc(preflight.span),
@@ -520,6 +521,7 @@ impl Compiler {
                 skip: ir::SkipRule::Free,
                 retry: stage.retry.is_some(),
                 gate,
+                env_files: env_files(&ctx.file, &stage.env_files),
                 mutating: steps_mutating(&steps),
                 steps,
                 loc: ctx.loc(stage.span),
@@ -560,6 +562,7 @@ impl Compiler {
             syms: std::mem::take(&mut self.syms),
             references: std::mem::take(&mut self.references),
             korin_out: self.korin_out,
+            env_files: env_files(file, &wizard.header.env_files),
         }
     }
 
@@ -2191,6 +2194,17 @@ impl Compiler {
             },
         })
     }
+}
+
+/// `env file` lines, with each path resolved against the wizard file's directory.
+fn env_files(file: &SourceFile, lines: &[Spanned<String>]) -> Vec<ir::EnvFile> {
+    lines
+        .iter()
+        .map(|line| ir::EnvFile {
+            written: line.value.clone(),
+            path: normalize(&file.dir().join(&line.value)),
+        })
+        .collect()
 }
 
 fn expr_syms(expr: &ir::Expr) -> Vec<Sym> {

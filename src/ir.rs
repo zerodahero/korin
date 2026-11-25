@@ -255,6 +255,8 @@ pub struct Stage {
     pub retry: bool,
     /// The question its gate asks, from its `gate` line; `Run <stage>?` without one.
     pub gate: Option<Interpolated>,
+    /// Its `env file` lines, which `env.NAME` reads before the header's.
+    pub env_files: Vec<EnvFile>,
     pub steps: Vec<Step>,
     pub mutating: bool,
     pub loc: Loc,
@@ -313,6 +315,17 @@ pub struct Program {
     pub syms: Vec<SymInfo>,
     pub references: Vec<Reference>,
     pub korin_out: Sym,
+    /// The header's `env file` lines, which `env.NAME` reads last.
+    pub env_files: Vec<EnvFile>,
+}
+
+/// An `env file` line: a dotenv file that `env.NAME` reads, after the environment.
+#[derive(Debug, Clone)]
+pub struct EnvFile {
+    /// The path as the wizard wrote it, for messages.
+    pub written: String,
+    /// The path resolved against the wizard file's directory.
+    pub path: std::path::PathBuf,
 }
 
 impl Program {

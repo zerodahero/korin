@@ -1,0 +1,12 @@
+<pre class="k-term"><code><span class="k-border">╭─</span> <span class="k-blue k-bold">korin</span> <span class="k-border">─</span> <span class="k-bold">Run the smoke tests</span> <span class="k-border">─</span> <span class="k-cyan">~/project</span> <span class="k-border">─</span> <span class="k-fg-dim">1 stage</span>
+<span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run env-file.korin
+
+<span class="k-border">━━</span> <span class="k-fg-dim">1/1</span> <span class="k-bold">Smoke</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+
+<span class="k-comment">── failed · 1s · exit 1 ────────────────────────────────────────────────────────</span>
+ <span class="k-red k-bold">✗</span> <span class="k-fg-dim">1/1 Smoke</span>  <span class="k-comment">failed</span>
+
+<span class="k-red k-bold">✗</span> <span class="k-bold">API_URL does not point at staging; fix smoke.env.</span>
+  assert failed at step 1.2
+  env.API_URL: set, from smoke.env
+  <span class="k-fg-dim">journal: ./.korin/runs/20260115T100000Z-run-the-smoke-tests</span></code></pre>

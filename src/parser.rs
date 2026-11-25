@@ -172,6 +172,7 @@ impl<'a> Parser<'a> {
         let mut mode: Option<(Mode, Span)> = None;
         let mut unattended: Option<Span> = None;
         let mut allow: Option<(Vec<Spanned<String>>, Span)> = None;
+        let mut env_files = Vec::new();
         let mut uses = Vec::new();
         let mut params = Vec::new();
         let mut stages = Vec::new();
@@ -189,7 +190,7 @@ impl<'a> Parser<'a> {
             };
             let header_keyword = matches!(
                 keyword.as_str(),
-                "title" | "gates" | "mode" | "unattended" | "allow"
+                "title" | "gates" | "mode" | "unattended" | "allow" | "env"
             );
             if header_keyword && (!stages.is_empty() || preflight.is_some()) {
                 self.errors.push(self.err(
@@ -262,6 +263,12 @@ impl<'a> Parser<'a> {
                     cur.expect_end()?;
                     set_once(self.file, &mut allow, (names, node.span()), node.span(), "allow")
                 }),
+                "env" => {
+                    if let Some(path) = self.recover(|p| p.env_file_line(node)) {
+                        env_files.push(path);
+                    }
+                    Ok(())
+                }
                 "use" => self.no_children(node).and_then(|()| {
                     uses.push(self.use_line(node)?);
                     Ok(())
@@ -332,6 +339,7 @@ impl<'a> Parser<'a> {
                 mode_span: mode.map(|(_, span)| span),
                 unattended,
                 allow: allow.map(|(names, _)| names),
+                env_files,
             },
             uses,
             params,
@@ -474,6 +482,7 @@ impl<'a> Parser<'a> {
             skip: body.skip,
             retry: body.retry,
             gate: body.gate,
+            env_files: body.env_files,
             steps: body.steps,
             span: node.span(),
         })
@@ -487,6 +496,7 @@ impl<'a> Parser<'a> {
         let mut skip_seen = false;
         let mut retry = None;
         let mut gate = None;
+        let mut env_files = Vec::new();
         while let Some(first) = children.first() {
             // A template call from a module named `gate` is a step, not a gate line.
             let call = self.cur(first).is_call();
@@ -513,6 +523,12 @@ impl<'a> Parser<'a> {
                         retry = Some(span);
                     }
                 }
+                // `env file` only: a bare `env NAME=…` is a misplaced option, reported as a step.
+                Some("env") if !call && self.is_env_file(first) => {
+                    if let Some(path) = self.recover(|p| p.env_file_line(first)) {
+                        env_files.push(path);
+                    }
+                }
                 Some("gate") if !call => {
                     if gate.is_some() {
                         self.errors.push(self.err(
@@ -536,8 +552,26 @@ impl<'a> Parser<'a> {
             skip,
             retry,
             gate,
+            env_files,
             steps: self.steps(children),
         })
+    }
+
+    /// Whether a line starts with `env file`.
+    fn is_env_file(&self, node: &Node) -> bool {
+        let mut cur = self.cur(node);
+        cur.eat_keyword("env").is_some() && cur.peek_ident().as_deref() == Some("file")
+    }
+
+    /// `env file "<path>"`: a dotenv file that `env.NAME` reads, after the environment.
+    fn env_file_line(&mut self, node: &Node) -> PResult<Spanned<String>> {
+        self.no_children(node)?;
+        let mut cur = self.cur(node);
+        cur.expect_keyword("env")?;
+        cur.expect_keyword("file")?;
+        let path = cur.plain_string()?;
+        cur.expect_end()?;
+        Ok(path)
     }
 
     /// `gate "<text>"`: the question the stage's gate asks.
@@ -607,6 +641,7 @@ impl<'a> Parser<'a> {
             skip: body.skip,
             retry: body.retry,
             gate: body.gate,
+            env_files: body.env_files,
             steps: body.steps,
             span: node.span(),
         })
@@ -794,6 +829,11 @@ impl<'a> Parser<'a> {
                 "misplaced",
                 span,
                 format!("`{keyword}` belongs directly inside a `poll`"),
+            )),
+            "env" if self.is_env_file(node) => Err(self.err(
+                "misplaced",
+                span,
+                "`env file` must come before the steps of a stage or the preflight, or in the header",
             )),
             "capture" | "expect" | "env" | "timeout" | "output" => Err(self.err(
                 "misplaced",
@@ -1846,6 +1886,7 @@ struct StageBody {
     skip: Option<Spanned<SkipRule>>,
     retry: Option<Span>,
     gate: Option<Interpolated>,
+    env_files: Vec<Spanned<String>>,
     steps: Vec<Step>,
 }
 
