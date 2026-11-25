@@ -5,7 +5,7 @@ how the service is configured, what the logs say right now. Asking `y/N` before 
 of such a tour adds nothing, because nothing in it changes state.
 
 `mode guide` makes that kind of wizard. A guide shows no preview and has no gates. It
-pauses before each stage, and the stage runs when you press Enter or Space. Each command
+pauses before each stage, and the stage runs when you press Enter, Space or `y`. Each command
 still shows as it runs, with its output under it.
 
 ```korin title="tour.korin"
@@ -31,7 +31,7 @@ changes nothing. Keep each `read` honest, because no gate stands before it.
 
 A guide stops for the person in three places:
 
-- **Before each stage:** `↵ continue · f full`. Enter or Space runs the stage. `f` switches
+- **Before each stage:** `↵ continue · f full`. Enter, Space or `y` runs the stage. `f` switches
   between the [compact and the full view](../reference/cli.md#compact-view). Ctrl-C cancels
   the run. Other keys are ignored.
 - **Before an `interactive` step:** `↵ open · Ctrl-C cancel`. The command shows above the

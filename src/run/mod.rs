@@ -2466,7 +2466,9 @@ impl<'p> Runner<'p> {
                     (Some(key), _) => Some(key),
                     (None, true) if matches!(line, "y" | "Y" | "yes" | "Yes") => Some(Key::Yes),
                     (None, true) => Some(Key::No),
-                    (None, false) if line.is_empty() => Some(Key::Continue),
+                    // `y` continues a pause too, unadvertised: it is the key a person
+                    // reaches for after a run of gates.
+                    (None, false) if matches!(line, "" | "y" | "yes") => Some(Key::Continue),
                     (None, false) => None,
                 }
             } else {
@@ -2482,7 +2484,7 @@ impl<'p> Runner<'p> {
                             ([b'n' | b'N' | b'\r' | b'\n', ..] | [0x1b], true) => {
                                 Some((Key::No, "n"))
                             }
-                            ([b'\r' | b'\n' | b' ', ..], false) => Some((Key::Continue, "")),
+                            ([b'\r' | b'\n' | b' ' | b'y', ..], false) => Some((Key::Continue, "")),
                             // Anything else, such as an arrow key's escape sequence, is ignored.
                             _ => None,
                         }

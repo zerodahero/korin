@@ -135,7 +135,7 @@ The default. Every stage has a gate.
 ## `gates mutating`
 
 Only mutating stages have a gate. A stage that only reads still shows its preview, then
-pauses: Enter or Space runs it. With `--yes`, the pause continues on its own.
+pauses: Enter, Space or `y` runs it. With `--yes`, the pause continues on its own.
 
 A stage is mutating if any step in it is `mutate`, `script mutate` or `interactive`. Steps
 inside `when`, `each`, `poll` and templates count, whether or not they will run.
@@ -152,7 +152,7 @@ first; the transcript shows the run after `y`.
 ## `mode guide`: no gates at all
 
 A wizard with `mode guide` has no gates and shows no preview. It pauses before each stage,
-and the stage runs when you press Enter or Space. A guide may only read: `korin check`
+and the stage runs when you press Enter, Space or `y`. A guide may only read: `korin check`
 rejects `mutate` and `script mutate`, even inside a template. A `gates` line next to
 `mode guide` is an error. See [Write a guide](../guides/walkthroughs.md).
 

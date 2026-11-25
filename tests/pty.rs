@@ -1564,6 +1564,35 @@ fn a_guide_pause_takes_a_line_with_require_enter() {
 }
 
 #[test]
+fn y_continues_a_pause_with_a_key_or_a_line() {
+    let dir = guide_setup(
+        "stage \"one\"\n  read echo first-ran\nstage \"two\"\n  read echo second-ran\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("↵ continue");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("y");
+    s.wait_for("$ echo first-ran");
+    s.wait_for("Stage 2/2");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(s.text().contains("$ echo second-ran"), "{}", s.text());
+    // `y` is not advertised.
+    assert!(!s.text().contains("y continue"), "{}", s.text());
+
+    let mut s = start(dir.path(), &["run", "w.korin", "--require-enter"]);
+    s.wait_for("↵ continue");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("yes\r");
+    s.wait_for("Stage 2/2");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("y\r");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
 fn a_guide_pauses_before_an_interactive_step() {
     let dir = guide_setup(
         "stage \"one\"\n  interactive fakeui\n",
