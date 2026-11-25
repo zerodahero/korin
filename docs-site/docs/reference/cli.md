@@ -42,17 +42,17 @@ scrollback:
 
 In a terminal with color, the plan pane sits under the run log while a stage runs. It shows
 the stages that ended, the current stage with the step running now marked `▶`, and the
-stages to come. Its steps show without their kind, as `3.2 kubectl get nodes`; a step that
-changes things shows `⚠` before its command. A running command shows its newest lines in a
+stages to come. Its steps show without their kind, as `kubectl get nodes`, with the step's
+number dim at the right edge; a step that changes things shows `⚠` before its command. A running command shows its newest lines in a
 live window above the pane. Gates, `confirm`, pauses and dialogs show in the pane too, and
 are erased once you answer, so the run log keeps one line for each.
 
 Every prompt in the pane sits in a box, so a glance finds it under the run log:
 
 ```text
-╭──────────────────────────────────────────────────────────────╮
-│ ? Run stage 2? [y/N · s skip · v values · f full · l legend] │
-╰──────────────────────────────────────────────────────────────╯
+╭────────────────────────────────────────────────────────────────────────────╮
+│ ? Run stage 2? [y/N · Y all reads · s skip · v values · f full · l legend] │
+╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
 Set `icons nerd` in your [config file](config.md) to mark the pane with Nerd Font glyphs.

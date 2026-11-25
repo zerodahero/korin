@@ -29,7 +29,7 @@ are marked by indentation.
 | `allow <name-or-path>, ...` | No | The only executables the wizard may run. |
 | `env file "<path>"` | No, repeatable | A dotenv file that [`env.NAME`](expressions.md#environment-values) reads. See [Env files](#env-files). |
 
-Each header line may appear only once.
+Each header line may appear only once, except `env file`.
 
 ### `allow`
 
