@@ -2935,6 +2935,45 @@ fn skipping_the_stage_a_gate_line_reads_from_skips_its_stage_too() {
 // ---- env files ----
 
 #[test]
+fn a_retry_stage_fails_at_once_on_an_env_file_that_is_not_a_regular_file() {
+    let dir = setup(
+        concat!(
+            "stage \"a\"\n  retry\n  env file \"s.env\"\n",
+            "  assert env.KORIN_T_X == \"1\" else \"X is not 1\"\n",
+            "  mutate true\n",
+        ),
+        &[],
+    );
+    let fifo = dir.path().join("s.env");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("R retry stage");
+    assert!(
+        s.text()
+            .contains("env file s.env is not a regular file (stage 1)"),
+        "{}",
+        s.text()
+    );
+    // A directory in its place fails the retry at once too.
+    std::fs::remove_file(&fifo).unwrap();
+    std::fs::create_dir(&fifo).unwrap();
+    key(&mut s, "r");
+    s.wait_for_nth("R retry stage", 2);
+    std::fs::remove_dir(&fifo).unwrap();
+    std::fs::write(&fifo, "KORIN_T_X=1\n").unwrap();
+    key(&mut s, "r");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
 fn the_env_files_line_is_redacted() {
     let dir = setup(
         "param token secret\nenv file \"tok-4815162342.env\"\nstage \"a\"\n  assert env.KORIN_T_X == \"\" else \"X\"\n  mutate true\n",

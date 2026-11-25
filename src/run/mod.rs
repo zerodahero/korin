@@ -5893,3 +5893,64 @@ fn home_relative(path: &Path) -> String {
         None => path.display().to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wizard with one stage that reads `s.env`.
+    fn env_program(dir: &Path) -> Program {
+        std::fs::write(
+            dir.join("w.korin"),
+            "korin 1\ntitle \"t\"\nstage \"a\"\n  env file \"s.env\"\n  read true\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("s.env"), "KORIN_T_SNAP=old\n").unwrap();
+        crate::compile::compile_path(&dir.join("w.korin"))
+            .expect("the wizard compiles")
+            .0
+    }
+
+    fn options(dir: &Path) -> Options {
+        Options {
+            params: Vec::new(),
+            yes: true,
+            from: None,
+            skip: Vec::new(),
+            skip_preflight: false,
+            set: Vec::new(),
+            grace: Duration::from_secs(1),
+            require_enter: false,
+            view: View::Full,
+            legend: false,
+            script_lines: 0,
+            pager: None,
+            openers: Vec::new(),
+            runs_dir: dir.join("runs"),
+            cwd: dir.to_path_buf(),
+            theme: Theme::PLAIN,
+            invocation: String::new(),
+        }
+    }
+
+    /// `fail` and `until` of one poll try read one snapshot of the env files; the next try
+    /// reads them again (L-07).
+    #[test]
+    fn fail_and_until_of_one_try_share_a_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let program = env_program(dir.path());
+        let mut runner = Runner::new(&program, options(dir.path()), false).expect("a runner");
+        runner.stage_now = 1;
+        let read = Expr::Env("KORIN_T_SNAP".into());
+        let exists = Expr::EnvExists("KORIN_T_SNAP".into());
+        // `fail` starts the try's read.
+        assert!(runner.eval_condition(&exists).unwrap());
+        assert_eq!(runner.eval_str(&read).unwrap(), "old");
+        std::fs::write(dir.path().join("s.env"), "KORIN_T_SNAP=new\n").unwrap();
+        // `until` goes on with it, as the poll does with `eval_bool`.
+        assert_eq!(runner.eval_str(&read).unwrap(), "old");
+        // The next try's `fail` reads the file again.
+        assert!(runner.eval_condition(&exists).unwrap());
+        assert_eq!(runner.eval_str(&read).unwrap(), "new");
+    }
+}

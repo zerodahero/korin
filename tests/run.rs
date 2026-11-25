@@ -1339,6 +1339,53 @@ fn an_env_file_error_escapes_the_path() {
 }
 
 #[test]
+fn a_command_never_receives_an_env_file_value() {
+    let env = Env::new();
+    env.script(
+        "bin/show",
+        "#!/bin/sh\nprintf '%s\\n' \"${KORIN_T_ONLY-unset}\" > \"$PWD/seen\"\n",
+    );
+    env.write("s.env", "KORIN_T_ONLY=from-file\n");
+    env.wizard(concat!(
+        "env file \"s.env\"\n",
+        "stage \"a\"\n",
+        "  assert env.KORIN_T_ONLY == \"from-file\" else \"not read\"\n",
+        "  mutate show\n",
+    ));
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(env.path("seen")).unwrap().trim(),
+        "unset"
+    );
+}
+
+#[test]
+fn a_process_value_that_is_not_utf8_fails_the_step() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let env = Env::new();
+    env.wizard("stage \"a\"\n  assert env.KORIN_T_BYTES == \"x\" else \"X\"\n");
+    let out = env
+        .command(&["run", "w.korin", "--yes"])
+        .env(
+            "KORIN_T_BYTES",
+            std::ffi::OsStr::from_bytes(&[0x66, 0xff, 0x6f]),
+        )
+        .output()
+        .unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(1), "{text}");
+    assert!(
+        text.contains("`env.KORIN_T_BYTES` is not valid UTF-8"),
+        "{text}"
+    );
+}
+
+#[test]
 fn an_env_file_is_read_when_the_condition_runs() {
     let env = Env::new();
     env.script(
