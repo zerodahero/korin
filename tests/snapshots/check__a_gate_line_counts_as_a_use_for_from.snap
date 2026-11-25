@@ -1,0 +1,6 @@
+---
+source: tests/check.rs
+expression: "from(body, \"ship\")"
+---
+ok 2
+  warning main.korin:7:14: from: starting at stage 2 asks for `sha`, made in skipped stage 1 "look"

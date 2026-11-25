@@ -1,5 +1,6 @@
 //! `korin check` rules. Each test compiles a small wizard and snapshots its diagnostics.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use korin::compile::compile_path;
@@ -574,6 +575,14 @@ fn a_regex_names_korin_values_in_braces_and_keeps_counts() {
     assert!(list.contains("list"), "{list}");
 }
 
+/// Each case's diagnostics under its label, for one snapshot of several wizards.
+fn cases(cases: &[(&str, String)]) -> String {
+    cases.iter().fold(String::new(), |mut text, (label, out)| {
+        let _ = writeln!(text, "# {label}\n{out}");
+        text
+    })
+}
+
 #[test]
 fn a_gate_line_names_only_values_from_before_its_stage() {
     let ok = wizard(concat!(
@@ -582,53 +591,47 @@ fn a_gate_line_names_only_values_from_before_its_stage() {
         "stage \"ship\"\n  gate \"Ship {tag} at {sha}?\"\n  mutate git push origin {tag}\n",
     ));
     assert_eq!(ok, "ok");
-    let out = wizard(concat!(
-        "stage \"ship\"\n  retry\n  gate \"Push {sha}?\"\n",
-        "  read git rev-parse HEAD\n    capture sha = text\n",
-        "  mutate git push origin {sha}\n",
-    ));
-    assert!(
-        out.contains("the gate asks before stage 1 runs; `sha` is set inside it"),
-        "{out}"
-    );
-    assert_eq!(out.lines().count(), 1, "{out}");
-    let out = wizard("stage \"a\"\n  gate \"{nope}?\"\n  mutate true\n");
-    assert!(out.contains("unknown name `nope`"), "{out}");
-    let out = wizard("stage \"a\"\n  gate \"one?\"\n  gate \"two?\"\n  mutate true\n");
-    assert!(out.contains("a stage has at most one `gate` line"), "{out}");
-    let out = wizard("stage \"a\"\n  mutate true\n  gate \"late?\"\n");
-    assert!(
-        out.contains("`gate` must come before the steps of a stage or the preflight"),
-        "{out}"
-    );
+    insta::assert_snapshot!(cases(&[
+        (
+            "a value the stage itself sets",
+            wizard(concat!(
+                "stage \"ship\"\n  retry\n  gate \"Push {sha}?\"\n",
+                "  read git rev-parse HEAD\n    capture sha = text\n",
+                "  mutate git push origin {sha}\n",
+            )),
+        ),
+        (
+            "an unknown name",
+            wizard("stage \"a\"\n  gate \"{nope}?\"\n  mutate true\n"),
+        ),
+        (
+            "two gate lines",
+            wizard("stage \"a\"\n  gate \"one?\"\n  gate \"two?\"\n  mutate true\n"),
+        ),
+        (
+            "a gate line after the steps",
+            wizard("stage \"a\"\n  mutate true\n  gate \"late?\"\n"),
+        ),
+    ]));
 }
 
 #[test]
 fn a_gate_line_needs_a_stage_with_a_gate() {
-    let out = wizard(concat!(
-        "gates mutating\n",
-        "preflight\n  gate \"Look?\"\n  read true\n",
-        "stage \"look\"\n  gate \"Look?\"\n  read true\n",
-        "stage \"change\"\n  gate \"Change?\"\n  mutate true\n",
-    ));
-    assert!(
-        out.contains(
-            "a `gate` line, but the preflight only reads, so it has no gate under `gates mutating`"
+    insta::assert_snapshot!(cases(&[
+        (
+            "read-only stages under gates mutating",
+            wizard(concat!(
+                "gates mutating\n",
+                "preflight\n  gate \"Look?\"\n  read true\n",
+                "stage \"look\"\n  gate \"Look?\"\n  read true\n",
+                "stage \"change\"\n  gate \"Change?\"\n  mutate true\n",
+            )),
         ),
-        "{out}"
-    );
-    assert!(
-        out.contains(
-            "a `gate` line, but stage 1 only reads, so it has no gate under `gates mutating`"
+        (
+            "a guide",
+            wizard("mode guide\nstage \"look\"\n  gate \"Look?\"\n  read true\n"),
         ),
-        "{out}"
-    );
-    assert_eq!(out.lines().count(), 2, "{out}");
-    let out = wizard("mode guide\nstage \"look\"\n  gate \"Look?\"\n  read true\n");
-    assert!(
-        out.contains("a `gate` line, but a guide has no gates"),
-        "{out}"
-    );
+    ]));
     // Under `gates all` every stage has a gate, read-only or not.
     assert_eq!(
         wizard("stage \"look\"\n  gate \"Look?\"\n  read true\n"),
@@ -642,27 +645,26 @@ fn a_gate_line_counts_as_a_use_for_from() {
         "stage \"look\"\n  read git rev-parse HEAD\n    capture sha = text\n",
         "stage \"ship\"\n  gate \"Ship {sha}?\"\n  mutate true\n",
     );
-    let out = from(body, "ship");
-    assert!(out.contains("`sha`"), "{out}");
+    insta::assert_snapshot!(from(body, "ship"));
 }
 
 #[test]
 fn a_confirm_that_repeats_the_gate_warns() {
-    let out = wizard(concat!(
-        "gates mutating\n",
-        "stage \"a\"\n  note \"about to push\"\n  confirm \"Push?\"\n  mutate true\n",
-        "stage \"b\"\n  read true\n  confirm \"Looks right?\"\n  mutate true\n",
-        "stage \"c\"\n  confirm \"Read?\"\n  read true\n",
-    ));
-    assert_eq!(
-        out,
-        "warning main.korin:6:3: confirm: `confirm` at 1.2 asks right after the gate of stage 1"
-    );
-    let out = wizard("stage \"a\"\n  confirm \"Sure?\"\n  read true\n");
-    assert!(
-        out.contains("`confirm` at 1.1 asks right after the gate of stage 1"),
-        "{out}"
-    );
+    insta::assert_snapshot!(cases(&[
+        (
+            "only the confirm right after the gate warns",
+            wizard(concat!(
+                "gates mutating\n",
+                "stage \"a\"\n  note \"about to push\"\n  confirm \"Push?\"\n  mutate true\n",
+                "stage \"b\"\n  read true\n  confirm \"Looks right?\"\n  mutate true\n",
+                "stage \"c\"\n  confirm \"Read?\"\n  read true\n",
+            )),
+        ),
+        (
+            "a read-only stage under gates all",
+            wizard("stage \"a\"\n  confirm \"Sure?\"\n  read true\n"),
+        ),
+    ]));
 }
 
 #[test]
@@ -675,7 +677,7 @@ fn env_values_are_read_only_in_conditions() {
         "  poll every 1s for 5s\n    read true\n    until env.READY == \"1\"\n    fail env.READY == \"x\"\n",
     ));
     assert_eq!(ok, "ok");
-    let out = wizard(concat!(
+    insta::assert_snapshot!(wizard(concat!(
         "stage \"a\"\n",
         "  note \"url {env.API_URL}\"\n",
         "  read echo {env.API_URL}\n",
@@ -683,43 +685,34 @@ fn env_values_are_read_only_in_conditions() {
         "  each x in [env.A]\n    read echo {x}\n",
         "  assert env.KORIN_SECRET_TOKEN == \"\" else \"no\"\n",
         "  assert env.A.B == \"\" else \"no\"\n",
-    ));
-    assert_eq!(out.matches("works only in a condition").count(), 4, "{out}");
-    assert!(
-        out.contains("`env.KORIN_SECRET_TOKEN` is a secret, and secrets reach a wizard as params"),
-        "{out}"
-    );
-    assert!(
-        out.contains("`env.A.B` is not an environment value"),
-        "{out}"
-    );
+    )));
 }
 
 #[test]
 fn env_is_reserved_as_an_import_or_alias_name() {
     let lib = "define t()\n  exports x\n  read echo hi\n    capture x = text\n";
-    let out = check(&[
+    insta::assert_snapshot!(cases(&[
         (
-            "main.korin",
-            "korin 1\ntitle \"t\"\nuse \"./env.korin\"\nstage \"a\"\n  note \"x\"\n",
+            "an import named by its file",
+            check(&[
+                (
+                    "main.korin",
+                    "korin 1\ntitle \"t\"\nuse \"./env.korin\"\nstage \"a\"\n  note \"x\"\n",
+                ),
+                ("env.korin", lib),
+            ]),
         ),
-        ("env.korin", lib),
-    ]);
-    assert!(
-        out.contains("the name `env` is reserved for environment values"),
-        "{out}"
-    );
-    let out = check(&[
         (
-            "main.korin",
-            "korin 1\ntitle \"t\"\nuse \"./env.korin\" as config\nstage \"a\"\n  config.t() as env\n",
+            "a template call's alias",
+            check(&[
+                (
+                    "main.korin",
+                    "korin 1\ntitle \"t\"\nuse \"./env.korin\" as config\nstage \"a\"\n  config.t() as env\n",
+                ),
+                ("env.korin", lib),
+            ]),
         ),
-        ("env.korin", lib),
-    ]);
-    assert!(
-        out.contains("the name `env` is reserved for environment values"),
-        "{out}"
-    );
+    ]));
     let out = check(&[
         (
             "main.korin",
@@ -744,16 +737,18 @@ fn env_file_lines_go_in_the_header_or_before_a_stages_steps() {
         wizard("env file \".env\"\nstage \"a\"\n  env file \"../b.env\"\n  read true\n"),
         "ok"
     );
-    let out = wizard("stage \"a\"\n  read true\n  env file \".env\"\n");
-    assert!(
-        out.contains("`env file` must come before the steps of a stage or the preflight"),
-        "{out}"
-    );
-    let out = wizard("stage \"a\"\n  env X=1\n  read true\n");
-    assert!(
-        out.contains("`env` is an option and belongs indented under a command"),
-        "{out}"
-    );
-    let out = wizard("stage \"a\"\n  read true\nenv file \".env\"\n");
-    assert!(out.contains("`env` belongs in the header"), "{out}");
+    insta::assert_snapshot!(cases(&[
+        (
+            "after the steps",
+            wizard("stage \"a\"\n  read true\n  env file \".env\"\n"),
+        ),
+        (
+            "an option line as a step",
+            wizard("stage \"a\"\n  env X=1\n  read true\n"),
+        ),
+        (
+            "at the top level after a stage",
+            wizard("stage \"a\"\n  read true\nenv file \".env\"\n"),
+        ),
+    ]));
 }

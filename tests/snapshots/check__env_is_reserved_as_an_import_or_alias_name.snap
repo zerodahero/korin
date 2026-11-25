@@ -1,0 +1,8 @@
+---
+source: tests/check.rs
+expression: "cases(&[(\"an import named by its file\",\ncheck(&[(\"main.korin\",\n\"korin 1\\ntitle \\\"t\\\"\\nuse \\\"./env.korin\\\"\\nstage \\\"a\\\"\\n  note \\\"x\\\"\\n\",),\n(\"env.korin\", lib),]),),\n(\"a template call's alias\",\ncheck(&[(\"main.korin\",\n\"korin 1\\ntitle \\\"t\\\"\\nuse \\\"./env.korin\\\" as config\\nstage \\\"a\\\"\\n  config.t() as env\\n\",),\n(\"env.korin\", lib),]),),])"
+---
+# an import named by its file
+error main.korin:3:1: module: the name `env` is reserved for environment values, as in `env.HOME`
+# a template call's alias
+error main.korin:5:17: name: the name `env` is reserved for environment values, as in `env.HOME`

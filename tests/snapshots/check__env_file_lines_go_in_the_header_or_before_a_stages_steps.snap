@@ -1,0 +1,10 @@
+---
+source: tests/check.rs
+expression: "cases(&[(\"after the steps\",\nwizard(\"stage \\\"a\\\"\\n  read true\\n  env file \\\".env\\\"\\n\"),),\n(\"an option line as a step\",\nwizard(\"stage \\\"a\\\"\\n  env X=1\\n  read true\\n\"),),\n(\"at the top level after a stage\",\nwizard(\"stage \\\"a\\\"\\n  read true\\nenv file \\\".env\\\"\\n\"),),])"
+---
+# after the steps
+error main.korin:5:3: misplaced: `env file` must come before the steps of a stage or the preflight, or in the header
+# an option line as a step
+error main.korin:4:3: misplaced: `env` is an option and belongs indented under a command
+# at the top level after a stage
+error main.korin:5:1: misplaced: `env` belongs in the header, before the first stage

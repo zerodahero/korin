@@ -1,0 +1,9 @@
+---
+source: tests/check.rs
+expression: "cases(&[(\"read-only stages under gates mutating\",\nwizard(concat!(\"gates mutating\\n\",\n\"preflight\\n  gate \\\"Look?\\\"\\n  read true\\n\",\n\"stage \\\"look\\\"\\n  gate \\\"Look?\\\"\\n  read true\\n\",\n\"stage \\\"change\\\"\\n  gate \\\"Change?\\\"\\n  mutate true\\n\",)),),\n(\"a guide\",\nwizard(\"mode guide\\nstage \\\"look\\\"\\n  gate \\\"Look?\\\"\\n  read true\\n\"),),])"
+---
+# read-only stages under gates mutating
+error main.korin:5:8: gate: a `gate` line, but the preflight only reads, so it has no gate under `gates mutating`
+error main.korin:8:8: gate: a `gate` line, but stage 1 only reads, so it has no gate under `gates mutating`
+# a guide
+error main.korin:5:8: gate: a `gate` line, but a guide has no gates

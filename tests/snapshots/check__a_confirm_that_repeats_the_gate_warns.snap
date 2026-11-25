@@ -1,0 +1,8 @@
+---
+source: tests/check.rs
+expression: "cases(&[(\"only the confirm right after the gate warns\",\nwizard(concat!(\"gates mutating\\n\",\n\"stage \\\"a\\\"\\n  note \\\"about to push\\\"\\n  confirm \\\"Push?\\\"\\n  mutate true\\n\",\n\"stage \\\"b\\\"\\n  read true\\n  confirm \\\"Looks right?\\\"\\n  mutate true\\n\",\n\"stage \\\"c\\\"\\n  confirm \\\"Read?\\\"\\n  read true\\n\",)),),\n(\"a read-only stage under gates all\",\nwizard(\"stage \\\"a\\\"\\n  confirm \\\"Sure?\\\"\\n  read true\\n\"),),])"
+---
+# only the confirm right after the gate warns
+warning main.korin:6:3: confirm: `confirm` at 1.2 asks right after the gate of stage 1
+# a read-only stage under gates all
+warning main.korin:4:3: confirm: `confirm` at 1.1 asks right after the gate of stage 1

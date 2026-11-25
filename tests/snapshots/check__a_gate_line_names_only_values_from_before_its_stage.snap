@@ -1,0 +1,12 @@
+---
+source: tests/check.rs
+expression: "cases(&[(\"a value the stage itself sets\",\nwizard(concat!(\"stage \\\"ship\\\"\\n  retry\\n  gate \\\"Push {sha}?\\\"\\n\",\n\"  read git rev-parse HEAD\\n    capture sha = text\\n\",\n\"  mutate git push origin {sha}\\n\",)),),\n(\"an unknown name\",\nwizard(\"stage \\\"a\\\"\\n  gate \\\"{nope}?\\\"\\n  mutate true\\n\"),),\n(\"two gate lines\",\nwizard(\"stage \\\"a\\\"\\n  gate \\\"one?\\\"\\n  gate \\\"two?\\\"\\n  mutate true\\n\"),),\n(\"a gate line after the steps\",\nwizard(\"stage \\\"a\\\"\\n  mutate true\\n  gate \\\"late?\\\"\\n\"),),])"
+---
+# a value the stage itself sets
+error main.korin:5:14: gate: the gate asks before stage 1 runs; `sha` is set inside it
+# an unknown name
+error main.korin:4:9: name: unknown name `nope`
+# two gate lines
+error main.korin:5:3: gate: a stage has at most one `gate` line
+# a gate line after the steps
+error main.korin:5:3: misplaced: `gate` must come before the steps of a stage or the preflight

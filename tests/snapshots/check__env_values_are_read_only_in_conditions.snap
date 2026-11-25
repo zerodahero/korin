@@ -1,0 +1,10 @@
+---
+source: tests/check.rs
+expression: "wizard(concat!(\"stage \\\"a\\\"\\n\", \"  note \\\"url {env.API_URL}\\\"\\n\",\n\"  read echo {env.API_URL}\\n\", \"    env X={env.API_URL}\\n\",\n\"  each x in [env.A]\\n    read echo {x}\\n\",\n\"  assert env.KORIN_SECRET_TOKEN == \\\"\\\" else \\\"no\\\"\\n\",\n\"  assert env.A.B == \\\"\\\" else \\\"no\\\"\\n\",))"
+---
+error main.korin:4:13: name: `env.API_URL` works only in a condition
+error main.korin:5:13: name: `env.API_URL` works only in a condition
+error main.korin:6:11: name: `env.API_URL` works only in a condition
+error main.korin:7:14: name: `env.A` works only in a condition
+error main.korin:9:10: secret: `env.KORIN_SECRET_TOKEN` is a secret, and secrets reach a wizard as params
+error main.korin:10:10: name: `env.A.B` is not an environment value
