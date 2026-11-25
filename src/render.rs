@@ -448,8 +448,9 @@ fn break_words(
     let mut head = head.min(words.len());
     // Leading words that are too wide for one line, such as long positional paths, each take
     // a line of their own. If even the executable alone does not fit, breaking cannot help.
+    // The first line ends in ` \`, so its width counts those two columns.
     let full_head = head;
-    let head_width = |n: usize| indent + strip_marks(&words[..n].join(" ")).width();
+    let head_width = |n: usize| indent + strip_marks(&words[..n].join(" ")).width() + 2;
     while head > 1 && head_width(head) > width {
         head -= 1;
     }
@@ -1002,9 +1003,17 @@ pub fn id_budget(lines: &[StepLine], width: usize) -> Option<usize> {
         .filter(|left| *left >= ID_MIN_TEXT)
 }
 
-/// The visible width of a row: marks take no columns.
+/// The visible width of a row: marks take no columns, and a tab goes to the next stop of 8
+/// columns, counted from the row's start, as the terminal draws it.
 pub fn visible_width(text: &str) -> usize {
-    strip_marks(text).width()
+    let mut width = 0;
+    for (index, part) in strip_marks(text).split('\t').enumerate() {
+        if index > 0 {
+            width = (width / 8 + 1) * 8;
+        }
+        width += part.width();
+    }
+    width
 }
 
 /// Puts each row's id at the right edge of `width` columns, between [`ID_OPEN`] and
@@ -1044,37 +1053,48 @@ pub fn wrap_row(text: &str, width: usize) -> Vec<String> {
     }
     let indent = text.len() - text.trim_start_matches(' ').len();
     let more = " ".repeat(indent + 2);
-    let kept: Vec<(usize, usize)> = keep.find_iter(text).map(|m| (m.start(), m.end())).collect();
-    let breaks: Vec<usize> = text
-        .char_indices()
-        .filter(|(at, c)| *c == ' ' && *at > indent && !kept.iter().any(|(a, b)| a < at && at < b))
-        .map(|(at, _)| at)
+    // The kept spans come in order and never overlap, so one pass finds every break.
+    let mut kept = keep
+        .find_iter(text)
+        .map(|m| (m.start(), m.end()))
+        .peekable();
+    let mut breaks = Vec::new();
+    for (at, c) in text.char_indices() {
+        if c != ' ' || at <= indent {
+            continue;
+        }
+        while kept.peek().is_some_and(|(_, end)| *end <= at) {
+            kept.next();
+        }
+        if kept.peek().is_none_or(|(start, _)| *start >= at) {
+            breaks.push(at);
+        }
+    }
+    // The pieces between breaks, each measured once. A row takes as many pieces as fit, and
+    // always at least one.
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(breaks.iter().map(|b| b + 1))
+        .collect();
+    let ends: Vec<usize> = breaks.iter().copied().chain([text.len()]).collect();
+    let widths: Vec<usize> = starts
+        .iter()
+        .zip(&ends)
+        .map(|(start, end)| visible_width(&text[*start..*end]))
         .collect();
     let mut rows = Vec::new();
-    let mut start = 0;
-    let mut lead = String::new();
-    loop {
-        let rest = &text[start..];
-        if visible_width(&lead) + visible_width(rest) <= width {
-            rows.push(format!("{lead}{rest}"));
-            break;
+    let mut first = 0;
+    let mut lead = "";
+    while first < widths.len() {
+        let room = width.saturating_sub(lead.len());
+        let mut used = widths[first];
+        let mut last = first;
+        while last + 1 < widths.len() && used + 1 + widths[last + 1] <= room {
+            used += 1 + widths[last + 1];
+            last += 1;
         }
-        // The last break that fits, or the first one after `start` if none fits.
-        let room = width.saturating_sub(visible_width(&lead));
-        let fit = breaks
-            .iter()
-            .copied()
-            .filter(|b| *b > start)
-            .take_while(|b| visible_width(&text[start..*b]) <= room)
-            .last()
-            .or_else(|| breaks.iter().copied().find(|b| *b > start));
-        let Some(cut) = fit else {
-            rows.push(format!("{lead}{rest}"));
-            break;
-        };
-        rows.push(format!("{lead}{}", &text[start..cut]));
-        start = cut + 1;
-        lead.clone_from(&more);
+        rows.push(format!("{lead}{}", &text[starts[first]..ends[last]]));
+        first = last + 1;
+        lead = &more;
     }
     rows
 }
@@ -1550,6 +1570,14 @@ mod tests {
     }
 
     #[test]
+    fn a_broken_first_line_fits_with_its_continuation_mark() {
+        // `kubectl get pods` is 16 columns; with ` \` it would be 18.
+        let lines = laid_out(&["kubectl", "get", "pods", "--namespace", "x"], 0, 16);
+        assert!(lines.len() > 1, "{lines:?}");
+        assert!(lines.iter().all(|l| l.width() <= 16), "{lines:?}");
+    }
+
+    #[test]
     fn a_short_command_stays_on_one_line() {
         assert_eq!(
             laid_out(&["git", "branch", "--show-current"], 8, 100),
@@ -1859,6 +1887,30 @@ mod tests {
         let plain = strip_marks(&rows[0]);
         assert_eq!(plain.width(), 24, "{plain:?}");
         assert!(plain.ends_with(" 2.1"), "{plain:?}");
+    }
+
+    #[test]
+    fn a_tab_row_places_its_id_at_the_right_cell() {
+        // The tab after `"a` (column 9) goes to column 16.
+        assert_eq!(visible_width("  note \"a\tb\""), 18);
+        let rows = with_ids(&[row("  note \"a\tb\"", Some("2.1"))], 30);
+        let plain = strip_marks(&rows[0]);
+        assert!(plain.ends_with(" 2.1"), "{plain:?}");
+        assert_eq!(visible_width(&plain), 30, "{plain:?}");
+    }
+
+    #[test]
+    fn a_huge_prose_row_wraps_in_one_pass() {
+        let text = format!("  note \"{}\"", "word ".repeat(200_000));
+        let started = std::time::Instant::now();
+        let rows = wrap_row(&text, 80);
+        assert!(rows.len() > 10_000, "{}", rows.len());
+        assert!(rows.iter().all(|r| r.width() <= 80));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]
