@@ -1,0 +1,16 @@
+korin 1
+title "Restart web"
+gates mutating
+
+preflight
+  read kubectl get deployment web -n shop
+
+stage "Before"
+  read kubectl get pods -n shop -o name
+
+stage "Restart"
+  mutate kubectl rollout restart deployment/web -n shop
+  read kubectl rollout status deployment/web -n shop --timeout 5m
+
+stage "After"
+  read kubectl get deployment web -n shop

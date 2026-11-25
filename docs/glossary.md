@@ -293,6 +293,15 @@ read-only stage shows under `gates mutating`. Enter, Space or `y` continues. Eve
 - UI label: pause
 - Avoid: Gate (a gate asks y/N; a pause only waits)
 
+### All reads
+
+What `Y` at a pause, a gate or a `confirm` turns on: for the rest of the run, a stage that
+only reads runs with no pause and no gate. Mutating gates, `confirm` and the pause before an
+`interactive` step still ask. Event: `all_reads`. Code: `Runner::all_reads`.
+
+- UI label: all reads
+- Avoid: auto mode, yes mode
+
 ### Compact view
 
 How the terminal shows a run by default: paths shortened to a path prefix, and arguments

@@ -1,0 +1,11 @@
+korin 1
+title "Look over the shop namespace"
+
+stage "Deployments"
+  read kubectl get deployments -n shop -o json
+
+stage "Pods"
+  read kubectl get pods -n shop -o name
+
+stage "Web"
+  read kubectl get deployment web -n shop

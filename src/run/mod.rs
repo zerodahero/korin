@@ -321,6 +321,8 @@ struct Pin {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Key {
     Yes,
+    /// `Y`: yes, and from now on only mutating stages ask.
+    YesReads,
     No,
     Continue,
     /// Switch between the compact and the full view, then ask again.
@@ -343,6 +345,7 @@ impl Key {
     fn echo(self) -> &'static str {
         match self {
             Key::Yes => "y",
+            Key::YesReads => "Y",
             Key::No => "n",
             Key::Continue => "",
             Key::ToggleView => "f",
@@ -374,6 +377,8 @@ struct Keys {
     /// `↑`/`↓` or `k`/`j`: scroll content taller than the terminal. Set by
     /// [`Runner::prompt`] when the content does not fit.
     scroll: bool,
+    /// `Y`: answer yes, and stop asking at read-only stages for the rest of the run.
+    reads: bool,
 }
 
 impl Keys {
@@ -382,6 +387,9 @@ impl Keys {
         let mut parts = Vec::new();
         if matches!(style, Style::Question(_)) {
             parts.push("y/N".to_string());
+        }
+        if self.reads {
+            parts.push("Y all reads".to_string());
         }
         if self.skip {
             parts.push("s skip".to_string());
@@ -505,6 +513,7 @@ fn preflight(program: &Program, options: &Options, tty: bool) -> Result<(), Stop
     Ok(())
 }
 
+#[allow(clippy::struct_excessive_bools)] // independent run-wide switches, not a state machine
 struct Runner<'p> {
     p: &'p Program,
     opts: Options,
@@ -564,6 +573,8 @@ struct Runner<'p> {
     stage_now: usize,
     /// Whether the current stage's steps have started, past its gate or pause.
     in_stage: bool,
+    /// Set by `Y`: read-only stages run without a pause or a gate for the rest of the run.
+    all_reads: bool,
     /// Whether the operator has set or cleared any value by hand.
     hand_set: bool,
     /// The names the current stage has set or cleared so far, for the values view.
@@ -735,6 +746,7 @@ impl<'p> Runner<'p> {
             pane_below: Cell::new(None),
             stage_now: 0,
             in_stage: false,
+            all_reads: false,
             hand_set: false,
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
@@ -1588,6 +1600,7 @@ impl<'p> Runner<'p> {
             skip: false,
             open: false,
             scroll: false,
+            reads: false,
         };
         self.ask(&Style::Pause(action), keys, &|_| {})?;
         self.screen.borrow_mut().erase_to_mark();
@@ -2463,6 +2476,7 @@ impl<'p> Runner<'p> {
                     .prompted(&format!("{prompt}{line}"), &format!("{prompt}{line}"));
                 let line = line.trim();
                 match (keys.key_for_line(line), question) {
+                    _ if keys.reads && line == "Y" => Some(Key::YesReads),
                     (Some(key), _) => Some(key),
                     (None, true) if matches!(line, "y" | "Y" | "yes" | "Yes") => Some(Key::Yes),
                     (None, true) => Some(Key::No),
@@ -2478,6 +2492,9 @@ impl<'p> Runner<'p> {
                     read_key_interruptible(&self.signals, &framed.shown, &after, |bytes| {
                         if let Some(key) = keys.key_for_bytes(bytes) {
                             return Some((key, key.echo()));
+                        }
+                        if keys.reads && bytes.first() == Some(&b'Y') {
+                            return Some((Key::YesReads, Key::YesReads.echo()));
                         }
                         match (bytes, question) {
                             ([b'y' | b'Y', ..], true) => Some((Key::Yes, "y")),
@@ -2563,6 +2580,20 @@ impl<'p> Runner<'p> {
                     .event("pause", json!({"stage": id, "auto": true}));
                 self.journal.report("- continued by `--yes`");
             }
+        } else if self.all_reads && !stage.mutating {
+            // `Y` earlier in the run: a stage that only reads goes on without asking. A
+            // mutating stage never gets here.
+            if gated {
+                opened = "approved";
+                self.journal
+                    .event("gate_auto", json!({"stage": id, "by": "Y"}));
+                self.journal.report("- gate approved (all reads)");
+            } else {
+                opened = "continued";
+                self.journal
+                    .event("pause", json!({"stage": id, "auto": true, "by": "Y"}));
+                self.journal.report("- continued (all reads)");
+            }
         } else {
             let preview = |r: &Self| r.show_prompt_pane(r.gate_lines(stage));
             preview(self);
@@ -2573,6 +2604,7 @@ impl<'p> Runner<'p> {
                 skip: stage.skip != SkipRule::Never,
                 open: false,
                 scroll: false,
+                reads: true,
             };
             let question = |_: &Self| format!("Run {}?", stage.name());
             let style = if gated {
@@ -2581,7 +2613,12 @@ impl<'p> Runner<'p> {
                 Style::Pause("continue")
             };
             loop {
-                match self.ask(&style, keys, &preview)? {
+                let mut key = self.ask(&style, keys, &preview)?;
+                if key == Key::YesReads {
+                    self.turn_on_all_reads(&id);
+                    key = if gated { Key::Yes } else { Key::Continue };
+                }
+                match key {
                     Key::Skip => {
                         if self.in_dialog(|r| r.operator_skip(stage))? {
                             self.close_gate();
@@ -2676,6 +2713,14 @@ impl<'p> Runner<'p> {
         self.say(&format!("✓ {done} done{tail} · {took}"));
         self.indented.set(false);
         Ok(())
+    }
+
+    /// `Y` answered a prompt: from now on, stages that only read run without asking.
+    fn turn_on_all_reads(&mut self, stage: &serde_json::Value) {
+        if !self.all_reads {
+            self.all_reads = true;
+            self.journal.event("all_reads", json!({"stage": stage}));
+        }
     }
 
     /// Stops before a gate if any command in the stage would receive a value that is already
@@ -2858,11 +2903,17 @@ impl<'p> Runner<'p> {
                     skip: self.p.stage(self.stage_now).skip != SkipRule::Never,
                     open: false,
                     scroll: false,
+                    reads: true,
                 };
                 let question = |r: &Self| r.shorten_text(&text);
                 *self.prompt_scripts.borrow_mut() = self.scripts_in(steps.iter().copied());
                 loop {
-                    match self.ask(&Style::Question(&question), keys, &redraw)? {
+                    let mut key = self.ask(&Style::Question(&question), keys, &redraw)?;
+                    if key == Key::YesReads {
+                        self.turn_on_all_reads(&stage_id(self.p.stage(self.stage_now)));
+                        key = Key::Yes;
+                    }
+                    match key {
                         Key::Yes => {
                             self.close_gate();
                             self.say(&format!("✓ confirmed: {text}"));

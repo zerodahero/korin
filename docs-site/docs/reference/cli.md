@@ -134,6 +134,8 @@ pager. The program gets a redacted copy, named with the kind's extension.
   value. Secret values are never taken here: use `KORIN_SECRET_<NAME>`.
 - `--yes` approves every gate. It works only without a terminal, for a wizard that declares
   `unattended allowed`. See [Run in CI](../guides/ci.md).
+  In a terminal, press `Y` at a prompt instead: it stops the prompts of stages that only read,
+  and keeps every other. See [Yes to every read](gates.md#yes-to-every-read-y).
 - `--from <stage>` starts at a later stage, by title or number. See
   [Resume after a stop](../guides/resume.md).
 - `--skip <stage>` skips a stage, by title or number. Repeat it for each stage. See
@@ -147,8 +149,8 @@ pager. The program gets a redacted copy, named with the kind's extension.
 - `--kill-grace <seconds>` sets how long korin waits between `SIGTERM` and `SIGKILL` when it
   stops a command.
 - `--require-enter` makes gates and `confirm` take `y` or `n` followed by Enter, instead of a
-  single key, and `f` followed by Enter switches the view. A guide's pause then continues on
-  an empty line. Setting `KORIN_REQUIRE_ENTER=1` does the same.
+  single key, and `f` followed by Enter switches the view. `Y` followed by Enter is yes to
+  every read. A pause then continues on an empty line or on `y`. Setting `KORIN_REQUIRE_ENTER=1` does the same.
 
 korin checks `--from`, `--skip`, `--skip-preflight` and `--set` before anything runs, even
 the preflight. Without a terminal, a skip that leaves a later stage without a value it reads

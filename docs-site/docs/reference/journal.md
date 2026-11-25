@@ -51,8 +51,9 @@ Every event has `kind` and `ts`. The kinds:
 | `stage_skip` | A stage was skipped. `by` is `operator`, `--skip`, `--skip-preflight`, `--from`, `skip also` or `dependency`; `needs` lists the values a dependent read. |
 | `stage_start` | A stage starts. `mutating` says whether it changes anything. |
 | `stage_retry` | A [`retry`](file.md#retry) stage runs again after a failure. It has the `attempt` number, the step that `failed`, and the step it runs `from`. |
-| `gate`, `gate_auto`, `confirm` | A gate or `confirm` is answered. `gate_auto` is an approval by `--yes`. |
-| `pause` | A pause is answered. `auto` is a pause continued by `--yes`. |
+| `gate`, `gate_auto`, `confirm` | A gate or `confirm` is answered. `gate_auto` is an approval by `--yes`, or by `Y` earlier in the run when `by` is `"Y"`. |
+| `pause` | A pause is answered. `auto` is a pause continued by `--yes`, or by `Y` when `by` is `"Y"`. |
+| `all_reads` | `Y` answered a prompt. From here on, stages that only read run without asking. |
 | `value_set` | A value was set or cleared by hand, in the [values view](gates.md#the-values-view). `by` says who: `operator`, `--set`, `--param` or `env`. |
 | `command_start`, `command_end` | A command starts, and ends with its exit code or signal. A `script` step's `command_start` has `script_sha256`, the hash of the script that ran. |
 | `expect` | An expect matched. |

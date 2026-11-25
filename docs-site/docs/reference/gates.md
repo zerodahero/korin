@@ -32,6 +32,8 @@ The run, with stage 2 declined:
 One key answers a gate or a `confirm`; there is no need to press Enter.
 
 - `y` approves.
+- `Y` approves, and stops asking at stages that only read. See
+  [Yes to every read](#yes-to-every-read-y).
 - `n`, Enter or Esc declines. The default is no.
 - `s` skips the stage and goes on. See [Skipping a stage](#skipping-a-stage).
 - `v` opens the [values view](#the-values-view), where you can see and change values.
@@ -148,6 +150,43 @@ inside `when`, `each`, `poll` and templates count, whether or not they will run.
 
 Stage 1 only reads, so it paused for Enter. Stage 2 changes the deployment, so it asked
 first; the transcript shows the run after `y`.
+
+## Yes to every read: `Y`
+
+Press `Y` (capital) at a pause, a gate or a `confirm` to answer yes, and to stop being asked
+about stages that only read. For the rest of the run, a read-only stage runs as soon as it
+comes, with no pause and no gate. A wizard that runs like a script then asks only where it
+changes something.
+
+`Y` never lets a change through unasked:
+
+- A mutating stage still has its gate, even one made mutating by a template.
+- Every `confirm` still asks.
+- A failed stage with a `retry` line still offers `r`, `R` and `q`.
+- In a guide, the pause before an `interactive` step still waits.
+
+Here, `Y` at the preflight's pause lets "Before" and "After" run on their own, while
+"Restart" still asks:
+
+```korin title="all-reads.korin"
+--8<-- "docs-site/examples/reference/gates/all-reads.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/gates/all-reads.prompt-1.html"
+
+--8<-- "docs-site/docs/generated/transcripts/reference/gates/all-reads.html"
+
+Under `gates all`, `Y` at the first gate approves every later gate of a stage that only reads.
+A wizard that only reads then asks once:
+
+```korin title="all-reads-audit.korin"
+--8<-- "docs-site/examples/reference/gates/all-reads-audit.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/gates/all-reads-audit.html"
+
+`Y` is for a person at the terminal. `--yes` approves every gate, mutating or not, and is
+only for runs without a terminal. The [journal](journal.md) tells them apart.
 
 ## `mode guide`: no gates at all
 
