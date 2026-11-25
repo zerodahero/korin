@@ -5,3 +5,4 @@ expression: "wizard(concat!(\"unattended allowed\\n\", \"stage \\\"a\\\"\\n\", \
 error main.korin:5:3: unattended: `confirm` cannot run unattended
 error main.korin:6:3: unattended: `interactive` cannot run unattended
 error main.korin:7:13: timeout: `timeout` is not allowed on `interactive`
+warning main.korin:5:3: confirm: `confirm` at 1.1 asks right after the gate of stage 1

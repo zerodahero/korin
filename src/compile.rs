@@ -463,6 +463,7 @@ impl Compiler {
             let steps = self.steps(&mut ctx, &preflight.steps, "p");
             self.check_read_only(&steps, None, ReadOnly::Preflight);
             let gate = self.check_gate(&ctx, 0, preflight, gate, &steps, &wizard.header);
+            self.check_leading_confirm(&ctx, 0, &steps, &wizard.header);
             ir::Stage {
                 number: 0,
                 title: preflight.title.value.clone(),
@@ -497,6 +498,7 @@ impl Compiler {
                 self.check_read_only(&steps, None, ReadOnly::Guide(wizard.header.mode_span));
             }
             let gate = self.check_gate(&ctx, index + 1, stage, gate, &steps, &wizard.header);
+            self.check_leading_confirm(&ctx, index + 1, &steps, &wizard.header);
             stages.push(ir::Stage {
                 number: index + 1,
                 title: stage.title.value.clone(),
@@ -1080,6 +1082,46 @@ impl Compiler {
             );
         }
         Some(gate)
+    }
+
+    /// Warns when a gated stage opens with a `confirm`: the gate has just asked, so the person
+    /// answers the same question twice. Only `note`, `warn` and `record` may come before it.
+    fn check_leading_confirm(
+        &mut self,
+        ctx: &Ctx,
+        number: usize,
+        steps: &[ir::Step],
+        header: &ast::Header,
+    ) {
+        let gated = header.mode != ast::Mode::Guide
+            && (header.gates == ast::GateMode::All || steps_mutating(steps));
+        if !gated {
+            return;
+        }
+        let first = steps
+            .iter()
+            .find(|step| !matches!(step.kind, ir::StepKind::Say { .. }));
+        if let Some(step) = first
+            && matches!(step.kind, ir::StepKind::Confirm(_))
+        {
+            let name = if number == 0 {
+                "the preflight".to_string()
+            } else {
+                format!("stage {number}")
+            };
+            self.push(
+                Diag::warning(
+                    &ctx.file,
+                    "confirm",
+                    step.loc.span,
+                    format!(
+                        "`confirm` at {} asks right after the gate of {name}",
+                        step.id
+                    ),
+                )
+                .help("put its question in a `gate \"<text>\"` line before the stage's steps"),
+            );
+        }
     }
 
     fn check_no_secret(&mut self, template: &ir::Interpolated, what: &str) {

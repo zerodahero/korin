@@ -1,0 +1,6 @@
+korin 1
+title "Drop a preview namespace"
+
+stage "Drop"
+  confirm "Delete preview-57 and everything in it?"
+  mutate kubectl delete namespace preview-57

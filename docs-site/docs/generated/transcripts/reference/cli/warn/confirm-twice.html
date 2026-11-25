@@ -1,0 +1,12 @@
+<pre class="k-term"><code><span class="k-magenta k-bold">korin::confirm</span>
+
+  <span class="k-magenta k-bold">⚠</span> `confirm` at 1.1 asks right after the gate of stage 1
+   ╭─[<span class="k-blue k-bold">confirm-twice.korin:5:3</span>]
+ <span class="k-fg-dim">4</span> │ stage "Drop"
+ <span class="k-fg-dim">5</span> │   confirm "Delete preview-57 and everything in it?"
+   ·   <span class="k-red k-bold">─────────────────────────────────────────────────</span>
+ <span class="k-fg-dim">6</span> │   mutate kubectl delete namespace preview-57
+   ╰────
+  <span class="k-fg-dim">help:</span> put its question in a `gate "&lt;text&gt;"` line before the stage's steps
+
+<span class="k-green k-bold">✓</span> <span class="k-bold">confirm-twice.korin is valid</span></code></pre>

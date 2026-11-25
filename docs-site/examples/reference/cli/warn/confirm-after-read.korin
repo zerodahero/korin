@@ -1,0 +1,7 @@
+korin 1
+title "Restart web"
+
+stage "Restart"
+  read kubectl get deployment web -n shop
+  confirm "Web is as shown above. Restart it?"
+  mutate kubectl rollout restart deployment/web -n shop

@@ -645,3 +645,22 @@ fn a_gate_line_counts_as_a_use_for_from() {
     let out = from(body, "ship");
     assert!(out.contains("`sha`"), "{out}");
 }
+
+#[test]
+fn a_confirm_that_repeats_the_gate_warns() {
+    let out = wizard(concat!(
+        "gates mutating\n",
+        "stage \"a\"\n  note \"about to push\"\n  confirm \"Push?\"\n  mutate true\n",
+        "stage \"b\"\n  read true\n  confirm \"Looks right?\"\n  mutate true\n",
+        "stage \"c\"\n  confirm \"Read?\"\n  read true\n",
+    ));
+    assert_eq!(
+        out,
+        "warning main.korin:6:3: confirm: `confirm` at 1.2 asks right after the gate of stage 1"
+    );
+    let out = wizard("stage \"a\"\n  confirm \"Sure?\"\n  read true\n");
+    assert!(
+        out.contains("`confirm` at 1.1 asks right after the gate of stage 1"),
+        "{out}"
+    );
+}

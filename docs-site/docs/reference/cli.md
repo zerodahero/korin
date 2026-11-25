@@ -181,6 +181,23 @@ korin.
 any command. It exits 1 if it finds an error. `--from <stage>` also checks that a run can
 start at that stage.
 
+Warnings point at something that works but likely reads worse than it could. They do not
+change the exit code. One warns about a `confirm` that opens a gated stage: the gate has just
+asked, so the person answers the same question twice.
+
+```korin title="confirm-twice.korin"
+--8<-- "docs-site/examples/reference/cli/warn/confirm-twice.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/cli/warn/confirm-twice.html"
+
+Put the question in a [`gate` line](file.md#gate-text) instead. A `confirm` after a step that
+found something to check is what `confirm` is for, and does not warn:
+
+```korin title="confirm-after-read.korin"
+--8<-- "docs-site/examples/reference/cli/warn/confirm-after-read.korin"
+```
+
 `--format json` prints diagnostics as JSON, one object per problem, for tools and coding
 agents:
 

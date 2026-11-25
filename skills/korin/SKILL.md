@@ -46,7 +46,9 @@ safe to approve and safe to run again:
 - **Pass secrets through `env`.** Declare them with `param <name> secret`, `ask secret` or
   `capture secret`, then `env NAME={name}` on the step that needs them.
 - **List every program in `allow`.** Use `gates mutating` when the read-only stages are safe
-  to run on Enter alone: they show a preview and pause, with no y/N.
+  to run on Enter alone: they show a preview and pause, with no y/N. The person can press `Y`
+  once to let every later read-only stage run without a pause, so a wizard that runs like a
+  script asks only at its mutating stages.
 - **Put the lookups every run needs in a `preflight`.** It runs first, even with `--from`,
   so later stages can read its values on any start. Keep it to `read` and `script read`: no
   `ask` or `confirm`.
@@ -57,8 +59,11 @@ safe to approve and safe to run again:
 - **Use `mode guide` for a tour that changes nothing**, such as onboarding or a status
   check. A guide has no gates and pauses before each stage; `korin check` rejects any
   `mutate` in it, and any `gates` line.
-- **`confirm` right before the irreversible step**, quoting the values the person should
-  check.
+- **A `gate` line carries a stage's question**, quoting the values the person should check
+  before it starts: `gate "Push {tag} to origin?"`. It goes before the stage's steps, and can
+  name only values from earlier stages.
+- **`confirm` only after a read found something to check**, partway through a stage. Never
+  open a stage with `confirm`: its gate has just asked, and `korin check` warns.
 - **`record` each change**, with its values, so the run's report says what changed.
 - **Prefer `param` for inputs known at the start.** A run that starts with `--from` past an
   `ask` must be given its answer again.
@@ -80,7 +85,7 @@ marked mutating or read-only as you intended. Run `korin fmt <file>` last.
 Give the person:
 
 - the wizard's path, and the exact command: `korin run <file> --param name=value ...`;
-- which stages change something, and what each `confirm` asks;
+- which stages change something, and what each `gate` line and `confirm` asks;
 - anything the wizard assumes: logged-in CLIs, the directory to run it from.
 
 The person runs the wizard in their own terminal, where they can read and answer each gate.
