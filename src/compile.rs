@@ -2196,13 +2196,14 @@ impl Compiler {
     }
 }
 
-/// `env file` lines, with each path resolved against the wizard file's directory.
+/// `env file` lines, with each path joined to the wizard file's directory. The path keeps its
+/// `..` parts, so the OS resolves them after any symlink, as a tool opening the same path does.
 fn env_files(file: &SourceFile, lines: &[Spanned<String>]) -> Vec<ir::EnvFile> {
     lines
         .iter()
         .map(|line| ir::EnvFile {
             written: line.value.clone(),
-            path: normalize(&file.dir().join(&line.value)),
+            path: file.dir().join(&line.value),
         })
         .collect()
 }

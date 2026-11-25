@@ -1304,6 +1304,22 @@ fn a_missing_env_file_fails_even_when_the_environment_has_the_name() {
 }
 
 #[test]
+fn an_env_file_path_resolves_dot_dot_after_a_symlink() {
+    let env = Env::new();
+    std::fs::create_dir_all(env.path("real/inner")).unwrap();
+    std::os::unix::fs::symlink(env.path("real/inner"), env.path("link")).unwrap();
+    // `link/..` is `real` to the OS, not the wizard's own directory.
+    env.write("real/x.env", "KORIN_T_WHERE=real\n");
+    env.write("x.env", "KORIN_T_WHERE=beside\n");
+    env.write(
+        "w.korin",
+        "korin 1\ntitle \"t\"\nunattended allowed\nenv file \"link/../x.env\"\nstage \"a\"\n  assert env.KORIN_T_WHERE == \"real\" else \"wrong file\"\n",
+    );
+    let out = env.run_yes(&[]);
+    assert_eq!(out.code, 0, "{}", out.text);
+}
+
+#[test]
 fn an_env_file_error_escapes_the_path() {
     let env = Env::new();
     env.write(
