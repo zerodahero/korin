@@ -879,6 +879,16 @@ pub fn step_lines(
     }
 }
 
+/// A stage's `gate` text for its tags line in the plan, such as `; gate "Ship it?"`.
+fn gate_tag(program: &Program, stage: &crate::ir::Stage) -> String {
+    stage.gate.as_ref().map_or_else(String::new, |text| {
+        format!(
+            "; gate \"{}\"",
+            escape_controls(&interpolated(program, text, &Placeholders, false))
+        )
+    })
+}
+
 /// The whole static plan, with commands laid out for `width` columns.
 pub fn plan(program: &Program, width: usize) -> String {
     let mut out = Vec::new();
@@ -914,7 +924,7 @@ pub fn plan(program: &Program, width: usize) -> String {
         let gated = program.gates == GateMode::All || preflight.mutating;
         out.push(preflight_rule(&preflight.title, width));
         out.push(format!(
-            "  read-only, {}; runs first, even with --from{}",
+            "  read-only, {}; runs first, even with --from{}{}",
             if guide {
                 "pause"
             } else if gated {
@@ -927,6 +937,7 @@ pub fn plan(program: &Program, width: usize) -> String {
             } else {
                 ""
             },
+            gate_tag(program, preflight),
         ));
         for step in &preflight.steps {
             step_lines(program, step, 1, &Placeholders, Some(width), &mut out);
@@ -963,8 +974,9 @@ pub fn plan(program: &Program, width: usize) -> String {
         } else {
             ""
         };
+        let gate = gate_tag(program, stage);
         out.push(format!(
-            "  {}, {}; {from}{skip}{retry}",
+            "  {}, {}; {from}{skip}{retry}{gate}",
             if stage.mutating {
                 "mutating"
             } else {

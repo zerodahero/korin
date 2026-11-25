@@ -1,0 +1,73 @@
+---
+source: tests/parse.rs
+expression: "wizard(concat!(\"korin 1\\n\", \"title \\\"t\\\"\\n\", \"stage \\\"s\\\"\\n\",\n\"  gate \\\"Ship {tag}?\\\"\\n\", \"  retry\\n\", \"  mutate true\\n\",))"
+---
+Wizard {
+    header: Header {
+        version: 1 @ 6..7,
+        title: "t" @ 14..17,
+        gates: All,
+        mode: Stepwise,
+        mode_span: None,
+        unattended: None,
+        allow: None,
+    },
+    uses: [],
+    params: [],
+    preflight: None,
+    stages: [
+        Stage {
+            title: "s" @ 24..27,
+            skip: None,
+            retry: Some(
+                51..56,
+            ),
+            gate: Some(
+                Interpolated {
+                    parts: [
+                        Lit(
+                            "Ship ",
+                        ),
+                        Ref(
+                            Ref {
+                                path: [
+                                    "tag",
+                                ],
+                                splat: false,
+                                span: 41..46,
+                            },
+                        ),
+                        Lit(
+                            "?",
+                        ),
+                    ],
+                    span: 35..48,
+                },
+            ),
+            steps: [
+                Command(
+                    Command {
+                        kind: Mutate,
+                        argv: [
+                            Interpolated {
+                                parts: [
+                                    Lit(
+                                        "true",
+                                    ),
+                                ],
+                                span: 66..70,
+                            },
+                        ],
+                        captures: [],
+                        expects: [],
+                        env: [],
+                        timeout: None,
+                        output: None,
+                        span: 59..70,
+                    },
+                ),
+            ],
+            span: 18..27,
+        },
+    ],
+}

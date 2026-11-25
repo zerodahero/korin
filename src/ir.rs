@@ -249,6 +249,8 @@ pub struct Stage {
     pub skip: SkipRule,
     /// Whether a failure in the stage can be retried: its `retry` line.
     pub retry: bool,
+    /// The question its gate asks, from its `gate` line; `Run <stage>?` without one.
+    pub gate: Option<Interpolated>,
     pub steps: Vec<Step>,
     pub mutating: bool,
     pub loc: Loc,

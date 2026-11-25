@@ -80,6 +80,7 @@ Wizard {
             title: "Identity" @ 364..374,
             skip: None,
             retry: None,
+            gate: None,
             steps: [
                 Call(
                     Call {
@@ -136,6 +137,7 @@ Wizard {
             title: "Source cluster" @ 463..479,
             skip: None,
             retry: None,
+            gate: None,
             steps: [
                 Call(
                     Call {
@@ -226,6 +228,7 @@ Wizard {
             title: "Snapshot" @ 603..613,
             skip: None,
             retry: None,
+            gate: None,
             steps: [
                 Command(
                     Command {
@@ -371,6 +374,7 @@ Wizard {
             title: "Scratch cluster" @ 864..881,
             skip: None,
             retry: None,
+            gate: None,
             steps: [
                 Command(
                     Command {

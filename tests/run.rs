@@ -1144,6 +1144,19 @@ fn fmt_accepts_a_wizard_that_starts_with_a_comment() {
 }
 
 #[test]
+fn fmt_keeps_stage_lines_in_their_order() {
+    let env = Env::new();
+    let text = concat!(
+        "korin 1\ntitle \"t\"\n\n",
+        "stage \"a\"\n  gate \"Go {x}?\"\n  retry\n  skip never\n  mutate true\n",
+    );
+    env.write("w.korin", text);
+    let out = env.run(&["fmt", "--check", "w.korin"]);
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert_eq!(korin::fmt::format(text), text);
+}
+
+#[test]
 fn json_escaped_param_secret_is_redacted() {
     let env = Env::new();
     let password = r#"pa"ss\word-12"#;

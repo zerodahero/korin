@@ -129,6 +129,18 @@ fn header_options() {
 }
 
 #[test]
+fn stage_lines_skip_retry_and_gate() {
+    insta::assert_snapshot!(wizard(concat!(
+        "korin 1\n",
+        "title \"t\"\n",
+        "stage \"s\"\n",
+        "  gate \"Ship {tag}?\"\n",
+        "  retry\n",
+        "  mutate true\n",
+    )));
+}
+
+#[test]
 fn error_tab_indentation() {
     insta::assert_snapshot!(errors(&with_header("stage \"s\"\n\tread x\n")));
 }

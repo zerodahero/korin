@@ -2606,7 +2606,14 @@ impl<'p> Runner<'p> {
                 scroll: false,
                 reads: true,
             };
-            let question = |_: &Self| format!("Run {}?", stage.name());
+            // A `gate` line's text renders at each ask, so a value changed in the values view
+            // shows in the question too. It stays one line, whatever its text holds.
+            let question = |r: &Self| match &stage.gate {
+                Some(text) => {
+                    render::escape_controls(&r.shorten_text(&r.display_interpolated(text)))
+                }
+                None => format!("Run {}?", stage.name()),
+            };
             let style = if gated {
                 Style::Question(&question)
             } else {

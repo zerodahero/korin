@@ -1,0 +1,7 @@
+korin 1
+title "Restart web"
+
+stage "Restart"
+  gate "Restart web? Each pod drops its open connections."
+  mutate kubectl rollout restart deployment/web -n shop
+  read kubectl rollout status deployment/web -n shop --timeout 5m

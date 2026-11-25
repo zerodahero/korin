@@ -202,6 +202,11 @@ mutating, which have a gate, and where a run can [start with `--from`](../guides
 
 --8<-- "docs-site/docs/generated/transcripts/reference/gates/plan.html"
 
+## Your own question: `gate`
+
+A stage's `gate "<text>"` line replaces `Run stage 2?` with a question of its own, such as
+`Replace api:2.3.1 with api:2.4.0?`. See [Gate text](file.md#gate-text).
+
 ## `confirm`: a gate in the middle of a stage
 
 A [`confirm`](steps.md#confirm) step asks again partway through a stage, once earlier steps

@@ -146,6 +146,8 @@ pub struct Stage {
     pub skip: Option<Spanned<SkipRule>>,
     /// The stage's `retry` line, if any: a failure in it can be retried.
     pub retry: Option<Span>,
+    /// The stage's `gate "<text>"` line, if any: the question its gate asks.
+    pub gate: Option<Interpolated>,
     pub steps: Vec<Step>,
     pub span: Span,
 }

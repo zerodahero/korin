@@ -2830,3 +2830,68 @@ fn upper_y_in_a_guide_keeps_the_pauses_of_an_interactive_stage() {
         assert!(marker(dir.path(), "opened").exists());
     }
 }
+
+// ---- gate lines ----
+
+#[test]
+fn a_gate_line_asks_its_own_question_and_follows_the_values_view() {
+    let dir = setup(
+        "param name = \"world\"\nstage \"a\"\n  gate \"Greet {name}?\"\n  mutate greet {name}\n",
+        &[("greet", "echo \"hello $1\"")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Greet world? [y/N");
+    assert!(!s.text().contains("Run stage 1?"), "{}", s.text());
+    key(&mut s, "v");
+    s.wait_for("number to change");
+    s.send("1\r");
+    s.wait_for("r replace · Enter keep");
+    key(&mut s, "r");
+    s.wait_for_nth("? name:", 2);
+    s.send("mars\r");
+    s.wait_for_nth("number to change", 2);
+    s.send("\r");
+    // The question and the preview both show the new value before the answer.
+    s.wait_for("Greet mars? [y/N");
+    let text = s.text();
+    let redrawn = &text[text.rfind("number to change").unwrap()..];
+    assert!(redrawn.contains("greet mars"), "{redrawn}");
+    key(&mut s, "y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(s.text().contains("hello mars"), "{}", s.text());
+}
+
+#[test]
+fn a_gate_line_stays_one_line_whatever_it_holds() {
+    for mode in MODES {
+        let dir = setup(
+            "stage \"a\"\n  gate \"first\\nsecond\\tthird?\"\n  mutate true\n",
+            &[],
+        );
+        let mut s = start(dir.path(), &run_args(mode, &[]));
+        s.wait_for("first\\nsecond\\tthird? [y/N");
+        s.answer("y");
+        assert_eq!(s.wait(), 0, "{mode:?}: {}", s.text());
+    }
+}
+
+#[test]
+fn skipping_the_stage_a_gate_line_reads_from_skips_its_stage_too() {
+    let dir = skip_setup(concat!(
+        "stage \"make\"\n  read make-id\n    capture id = text\n",
+        "stage \"use\"\n  gate \"Use {id}?\"\n  mutate mark used\n",
+    ));
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    key(&mut s, "s");
+    s.wait_for("also skips:");
+    assert!(
+        s.text().contains("stage 2 \"use\"  reads `id`"),
+        "{}",
+        s.text()
+    );
+    s.wait_for("a skip all");
+    key(&mut s, "a");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(!marker(dir.path(), "marked-used").exists());
+}

@@ -25,6 +25,8 @@ preflight ["<title>"]          # optional, once, before stage 1; read-only; runs
 stage "<title>"
   skip never | ends | also "<later stage>", ...   # optional, before the steps
   retry                        # optional, before the steps: a failure asks r / R / q
+  gate "<question>"            # optional, before the steps: the gate's question; names only
+                               # values set before the stage; only on a stage with a gate
   <steps>
 ```
 

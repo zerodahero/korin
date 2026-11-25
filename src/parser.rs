@@ -473,19 +473,23 @@ impl<'a> Parser<'a> {
             title,
             skip: body.skip,
             retry: body.retry,
+            gate: body.gate,
             steps: body.steps,
             span: node.span(),
         })
     }
 
-    /// A stage's or the preflight's body: an optional `skip` line and an optional `retry`
-    /// line first, in either order, then the steps.
+    /// A stage's or the preflight's body: an optional `skip`, `retry` and `gate` line first,
+    /// in any order, then the steps.
     fn stage_body(&mut self, node: &Node, empty: &str) -> Option<StageBody> {
         let mut children = node.children.as_slice();
         let mut skip = None;
         let mut skip_seen = false;
         let mut retry = None;
+        let mut gate = None;
         while let Some(first) = children.first() {
+            // A template call from a module named `gate` is a step, not a gate line.
+            let call = self.cur(first).is_call();
             match self.cur(first).peek_ident().as_deref() {
                 Some("skip") => {
                     if skip_seen {
@@ -509,6 +513,17 @@ impl<'a> Parser<'a> {
                         retry = Some(span);
                     }
                 }
+                Some("gate") if !call => {
+                    if gate.is_some() {
+                        self.errors.push(self.err(
+                            "gate",
+                            first.span(),
+                            "a stage has at most one `gate` line",
+                        ));
+                    } else if let Some(text) = self.recover(|p| p.gate_line(first)) {
+                        gate = Some(text);
+                    }
+                }
                 _ => break,
             }
             children = &children[1..];
@@ -520,8 +535,19 @@ impl<'a> Parser<'a> {
         Some(StageBody {
             skip,
             retry,
+            gate,
             steps: self.steps(children),
         })
+    }
+
+    /// `gate "<text>"`: the question the stage's gate asks.
+    fn gate_line(&mut self, node: &Node) -> PResult<Interpolated> {
+        self.no_children(node)?;
+        let mut cur = self.cur(node);
+        cur.expect_keyword("gate")?;
+        let text = cur.string()?;
+        cur.expect_end()?;
+        Ok(text)
     }
 
     /// `retry`: a failure in the stage can be retried.
@@ -580,6 +606,7 @@ impl<'a> Parser<'a> {
             title,
             skip: body.skip,
             retry: body.retry,
+            gate: body.gate,
             steps: body.steps,
             span: node.span(),
         })
@@ -778,7 +805,7 @@ impl<'a> Parser<'a> {
                 span,
                 "`exports` must be the first line of a `define` body",
             )),
-            "skip" | "retry" => Err(self.err(
+            "skip" | "retry" | "gate" if !cur.is_call() => Err(self.err(
                 "misplaced",
                 span,
                 format!("`{keyword}` must come before the steps of a stage or the preflight"),
@@ -1818,6 +1845,7 @@ fn merge_literals(parts: Vec<Part>) -> Vec<Part> {
 struct StageBody {
     skip: Option<Spanned<SkipRule>>,
     retry: Option<Span>,
+    gate: Option<Interpolated>,
     steps: Vec<Step>,
 }
 

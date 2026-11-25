@@ -78,6 +78,7 @@ Wizard {
             title: "s" @ 169..172,
             skip: None,
             retry: None,
+            gate: None,
             steps: [
                 Say {
                     kind: Note,

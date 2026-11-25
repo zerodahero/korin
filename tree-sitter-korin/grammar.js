@@ -115,10 +115,17 @@ module.exports = grammar({
 
     stage: $ => seq('stage', field('title', $.string), $._newline, field('body', $.stage_body)),
 
-    // A `skip` line and a `retry` line may lead the body, in either order.
-    stage_body: $ => seq($._indent, repeat(choice($.skip, $.retry)), repeat1($._step), $._dedent),
+    // `skip`, `retry` and `gate` lines may lead the body, in any order.
+    stage_body: $ => seq(
+      $._indent,
+      repeat(choice($.skip, $.retry, $.gate)),
+      repeat1($._step),
+      $._dedent,
+    ),
 
     retry: $ => seq('retry', $._newline),
+
+    gate: $ => seq('gate', field('text', $.string), $._newline),
 
     skip: $ => seq(
       'skip',

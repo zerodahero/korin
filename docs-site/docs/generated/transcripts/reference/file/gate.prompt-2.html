@@ -1,0 +1,28 @@
+<pre class="k-term"><code><span class="k-border">╭─</span> <span class="k-blue k-bold">korin</span> <span class="k-border">─</span> <span class="k-bold">Roll the api</span> <span class="k-border">─</span> <span class="k-cyan">~/project</span> <span class="k-border">─</span> <span class="k-fg-dim">1 stage</span>
+<span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run gate.korin --param image=registry.example.com/api:2.4.0
+
+<span class="k-border">━━</span> <span class="k-fg-dim">preflight ·</span> <span class="k-bold">Preflight</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
+  <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get deployment api <span class="k-blue">-n</span> shop <span class="k-blue">-o</span> json
+  {
+    "metadata": {"name": "api", "namespace": "shop"},
+    "spec": {
+      "replicas": 2,
+      "template": {"spec": {"containers": [{"name": "api", "image": "registry.example.com/api:2.3.1"
+}]}}
+    },
+    "status": {
+      "readyReplicas": 2,
+      "conditions": [{"type": "Progressing", "reason": "NewReplicaSetAvailable"}]
+    }
+  }
+    <span class="k-border">→</span> <span class="k-teal">current</span> <span class="k-border">=</span> <span class="k-cyan">registry.example.com/api:2.3.1</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">preflight done · 1 command · 0s</span>
+<span class="k-border">───────────────────────────────────────────────────────────────────────────────────────────────────</span>
+<span class="k-border">━━</span> <span class="k-fg-dim">Stage 1/1</span> <span class="k-border">·</span> <span class="k-bold">Roll</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span>
+
+  <span class="k-fg-dim">1.1</span>  <span class="k-blue">mutate</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> set image <span class="k-fg-dim">deployment/</span>api api=<span class="k-cyan">registry.example.com/api:2.4.0</span> <span class="k-blue">-n</span> shop
+  <span class="k-fg-dim">1.2</span>  <span class="k-blue">read</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">kubectl</span> rollout status <span class="k-fg-dim">deployment/</span>api <span class="k-blue">-n</span> shop <span class="k-blue">--timeout</span> 5m
+<span class="k-blue k-bold">╭─────────────────────────────────────────────────────────────────────────────────────────────────╮</span>
+<span class="k-blue k-bold">│</span> <span class="k-magenta">?</span> <span class="k-bold">Replace registry.example.com/api:2.3.1 with registry.example.com/api:2.4.0?</span> <span class="k-fg-dim">[y/N · Y all reads ·</span>
+ <span class="k-fg-dim">s skip · v values · f full · l legend]</span>
+<span class="k-blue k-bold">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span></code></pre>

@@ -573,3 +573,75 @@ fn a_regex_names_korin_values_in_braces_and_keeps_counts() {
     ));
     assert!(list.contains("list"), "{list}");
 }
+
+#[test]
+fn a_gate_line_names_only_values_from_before_its_stage() {
+    let ok = wizard(concat!(
+        "param tag required\n",
+        "stage \"look\"\n  read git rev-parse HEAD\n    capture sha = text\n",
+        "stage \"ship\"\n  gate \"Ship {tag} at {sha}?\"\n  mutate git push origin {tag}\n",
+    ));
+    assert_eq!(ok, "ok");
+    let out = wizard(concat!(
+        "stage \"ship\"\n  retry\n  gate \"Push {sha}?\"\n",
+        "  read git rev-parse HEAD\n    capture sha = text\n",
+        "  mutate git push origin {sha}\n",
+    ));
+    assert!(
+        out.contains("the gate asks before stage 1 runs; `sha` is set inside it"),
+        "{out}"
+    );
+    assert_eq!(out.lines().count(), 1, "{out}");
+    let out = wizard("stage \"a\"\n  gate \"{nope}?\"\n  mutate true\n");
+    assert!(out.contains("unknown name `nope`"), "{out}");
+    let out = wizard("stage \"a\"\n  gate \"one?\"\n  gate \"two?\"\n  mutate true\n");
+    assert!(out.contains("a stage has at most one `gate` line"), "{out}");
+    let out = wizard("stage \"a\"\n  mutate true\n  gate \"late?\"\n");
+    assert!(
+        out.contains("`gate` must come before the steps of a stage or the preflight"),
+        "{out}"
+    );
+}
+
+#[test]
+fn a_gate_line_needs_a_stage_with_a_gate() {
+    let out = wizard(concat!(
+        "gates mutating\n",
+        "preflight\n  gate \"Look?\"\n  read true\n",
+        "stage \"look\"\n  gate \"Look?\"\n  read true\n",
+        "stage \"change\"\n  gate \"Change?\"\n  mutate true\n",
+    ));
+    assert!(
+        out.contains(
+            "a `gate` line, but the preflight only reads, so it has no gate under `gates mutating`"
+        ),
+        "{out}"
+    );
+    assert!(
+        out.contains(
+            "a `gate` line, but stage 1 only reads, so it has no gate under `gates mutating`"
+        ),
+        "{out}"
+    );
+    assert_eq!(out.lines().count(), 2, "{out}");
+    let out = wizard("mode guide\nstage \"look\"\n  gate \"Look?\"\n  read true\n");
+    assert!(
+        out.contains("a `gate` line, but a guide has no gates"),
+        "{out}"
+    );
+    // Under `gates all` every stage has a gate, read-only or not.
+    assert_eq!(
+        wizard("stage \"look\"\n  gate \"Look?\"\n  read true\n"),
+        "ok"
+    );
+}
+
+#[test]
+fn a_gate_line_counts_as_a_use_for_from() {
+    let body = concat!(
+        "stage \"look\"\n  read git rev-parse HEAD\n    capture sha = text\n",
+        "stage \"ship\"\n  gate \"Ship {sha}?\"\n  mutate true\n",
+    );
+    let out = from(body, "ship");
+    assert!(out.contains("`sha`"), "{out}");
+}

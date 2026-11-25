@@ -243,6 +243,7 @@ stage "two"
 stage "three"
   retry
   skip never
+  gate "Ship {tag}?"
   read true
 
 ----------------------------------------
@@ -277,5 +278,9 @@ stage "three"
     (stage_body
       (retry)
       (skip)
+      (gate
+        (string
+          (interpolation
+            (identifier))))
       (command
         (word)))))

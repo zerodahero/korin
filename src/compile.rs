@@ -459,13 +459,16 @@ impl Compiler {
 
         let preflight = wizard.preflight.as_ref().map(|preflight| {
             ctx.stage = Some(0);
+            let gate = self.gate_text(&mut ctx, preflight.gate.as_ref());
             let steps = self.steps(&mut ctx, &preflight.steps, "p");
             self.check_read_only(&steps, None, ReadOnly::Preflight);
+            let gate = self.check_gate(&ctx, 0, preflight, gate, &steps, &wizard.header);
             ir::Stage {
                 number: 0,
                 title: preflight.title.value.clone(),
                 skip: ir::SkipRule::Free,
                 retry: preflight.retry.is_some(),
+                gate,
                 mutating: steps_mutating(&steps),
                 steps,
                 loc: ctx.loc(preflight.span),
@@ -488,15 +491,18 @@ impl Compiler {
                 );
             }
             ctx.stage = Some(index + 1);
+            let gate = self.gate_text(&mut ctx, stage.gate.as_ref());
             let steps = self.steps(&mut ctx, &stage.steps, &(index + 1).to_string());
             if wizard.header.mode == ast::Mode::Guide {
                 self.check_read_only(&steps, None, ReadOnly::Guide(wizard.header.mode_span));
             }
+            let gate = self.check_gate(&ctx, index + 1, stage, gate, &steps, &wizard.header);
             stages.push(ir::Stage {
                 number: index + 1,
                 title: stage.title.value.clone(),
                 skip: ir::SkipRule::Free,
                 retry: stage.retry.is_some(),
+                gate,
                 mutating: steps_mutating(&steps),
                 steps,
                 loc: ctx.loc(stage.span),
@@ -986,6 +992,94 @@ impl Compiler {
         };
         self.error(&file, "name", r.span, format!("unknown name `{dotted}`"))
             .help = Some(help);
+    }
+
+    /// A stage's `gate` text, compiled in the scope the stage starts with: before its steps,
+    /// so it can name only params and values from earlier stages. Its diagnostics are held
+    /// back for [`Self::check_gate`], which can say more once the steps are known.
+    fn gate_text(
+        &mut self,
+        ctx: &mut Ctx,
+        text: Option<&ast::Interpolated>,
+    ) -> Option<(ir::Interpolated, Vec<Diag>)> {
+        let text = text?;
+        let before = self.diags.len();
+        let gate = self.interpolated(ctx, text, ICtx::Text);
+        self.check_no_secret(&gate, "a `gate` question");
+        let held = self.diags.split_off(before);
+        Some((gate, held))
+    }
+
+    /// Reports a `gate` line's problems once the stage's steps are compiled: a name the stage
+    /// itself sets, and a gate line on a stage that has no gate.
+    fn check_gate(
+        &mut self,
+        ctx: &Ctx,
+        number: usize,
+        stage: &ast::Stage,
+        gate: Option<(ir::Interpolated, Vec<Diag>)>,
+        steps: &[ir::Step],
+        header: &ast::Header,
+    ) -> Option<ir::Interpolated> {
+        let (gate, held) = gate?;
+        let text = stage
+            .gate
+            .as_ref()
+            .expect("a gate text came from a gate line");
+        let file = Arc::clone(&ctx.file);
+        let name = if number == 0 {
+            "the preflight".to_string()
+        } else {
+            format!("stage {number}")
+        };
+        for diag in held {
+            // A name that is unknown before the stage but known after it is set inside it.
+            let late = (diag.code == "name")
+                .then(|| {
+                    text.parts.iter().find_map(|part| match part {
+                        ast::Part::Ref(r) if r.span == diag.span => Some(r.dotted()),
+                        _ => None,
+                    })
+                })
+                .flatten()
+                .filter(|dotted| match ctx.lookup(dotted) {
+                    Some(Binding::Sym(sym)) => self.syms[*sym].stage == Some(number),
+                    _ => false,
+                });
+            match late {
+                Some(dotted) => self.push(
+                    Diag::error(
+                        &file,
+                        "gate",
+                        diag.span,
+                        format!("the gate asks before {name} runs; `{dotted}` is set inside it"),
+                    )
+                    .help("a gate can name params and values from earlier stages"),
+                ),
+                None => self.push(diag),
+            }
+        }
+        let why = if header.mode == ast::Mode::Guide {
+            Some("a guide has no gates".to_string())
+        } else if header.gates == ast::GateMode::Mutating && !steps_mutating(steps) {
+            Some(format!(
+                "{name} only reads, so it has no gate under `gates mutating`"
+            ))
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            self.push(
+                Diag::error(
+                    &file,
+                    "gate",
+                    text.span,
+                    format!("a `gate` line, but {why}"),
+                )
+                .help("remove the line; a `note` can say what the stage does"),
+            );
+        }
+        Some(gate)
     }
 
     fn check_no_secret(&mut self, template: &ir::Interpolated, what: &str) {

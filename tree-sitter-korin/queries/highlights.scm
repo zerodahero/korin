@@ -17,6 +17,7 @@
   "stage"
   "skip"
   "retry"
+  "gate"
   "exports"
   "confirm"
   "ask"

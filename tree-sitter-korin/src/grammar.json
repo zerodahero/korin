@@ -425,6 +425,10 @@
               {
                 "type": "SYMBOL",
                 "name": "retry"
+              },
+              {
+                "type": "SYMBOL",
+                "name": "gate"
               }
             ]
           }
@@ -448,6 +452,27 @@
         {
           "type": "STRING",
           "value": "retry"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "_newline"
+        }
+      ]
+    },
+    "gate": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "gate"
+        },
+        {
+          "type": "FIELD",
+          "name": "text",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
         },
         {
           "type": "SYMBOL",

@@ -1,0 +1,14 @@
+korin 1
+title "Roll the api"
+gates mutating
+
+param image required
+
+preflight
+  read kubectl get deployment api -n shop -o json
+    capture current = jq .spec.template.spec.containers[0].image
+
+stage "Roll"
+  gate "Replace {current} with {image}?"
+  mutate kubectl set image deployment/api api={image} -n shop
+  read kubectl rollout status deployment/api -n shop --timeout 5m

@@ -129,6 +129,36 @@ terminal or under `--yes`, where there is no one to ask.
 
 A stage has at most one `retry` line. The preflight may have one too.
 
+## Gate text
+
+A `gate "<text>"` line sets the question a stage's [gate](gates.md) asks, in place of
+`Run stage 2?`. Use it to say what the stage will change, and what to check before saying yes.
+Like `skip` and `retry`, it goes before the stage's steps, in any order with them.
+
+```korin title="gate-plain.korin"
+--8<-- "docs-site/examples/reference/file/gate-plain.korin"
+```
+
+The text can name values, with `{name}`. The gate asks before any step of its stage runs, so
+it can name params, and values from the preflight and earlier stages, but not a value its own
+stage sets. Here the preflight finds the image that runs now:
+
+```korin title="gate.korin"
+--8<-- "docs-site/examples/reference/file/gate.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/file/gate.prompt-2.html"
+
+- **A value changed in the values view** shows in the question too, as in the preview.
+- **The question is one line.** A line break or a tab in the text shows as `\n` or `\t`.
+- **A secret** cannot be named in the text.
+- **Only a stage with a gate** can have a `gate` line. `korin check` rejects one in a guide, or
+  on a stage that only reads under `gates mutating`, since no question would ever show.
+- A name in the text counts as a use: skipping the stage that sets it skips this stage too,
+  and a `--from` start asks for it.
+
+A stage has at most one `gate` line. The preflight may have one too.
+
 ## Preflight
 
 `preflight` starts a block of lookups that every run needs: account IDs, the current state,

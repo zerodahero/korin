@@ -708,6 +708,22 @@
     }
   },
   {
+    "type": "gate",
+    "named": true,
+    "fields": {
+      "text": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "gates",
     "named": true,
     "fields": {
@@ -1363,6 +1379,10 @@
           "named": true
         },
         {
+          "type": "gate",
+          "named": true
+        },
+        {
           "type": "retry",
           "named": true
         },
@@ -1711,6 +1731,10 @@
   },
   {
     "type": "for",
+    "named": false
+  },
+  {
+    "type": "gate",
     "named": false
   },
   {
