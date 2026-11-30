@@ -4,6 +4,34 @@ Notable changes to korin, by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.3.0] - 2026-11-30
+
+### Features
+
+- Y continues a pause
+- Y answers yes to every read
+- A stage's gate line asks its own question
+- Korin check warns on a confirm that repeats the gate
+- Env.NAME reads an environment variable in a condition
+- Env file lines feed env.NAME from a dotenv file
+- Hang the $ in the run log's left margin
+- Step numbers sit dim at the right edge
+
+### Fixes
+
+- Regenerate the grammar with each release's version
+- The docs lexer reads env.NAME
+- Redact and escape every env file and gate line before it shows
+- Env file paths keep their .. for the OS to resolve
+- A byte order mark no longer hides an env file's first key
+- Step ids stay on rows that end in a continuation mark or a tab
+
+### Documentation
+
+- Publish the packslip signer fingerprint in SECURITY.md
+- Show the README's gate in the new shape
+- Show the Y hint and right-edge ids, and let env file repeat
+- Add step line, step id, gate text, env snapshot and env read to the glossary
 ## [0.2.0] - 2026-11-24
 
 ### Features
