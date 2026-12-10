@@ -11,7 +11,7 @@ use std::io::Write as _;
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
-use kdl::{KdlDocument, KdlEntry, KdlNode};
+use kdl::KdlDocument;
 use sha2::{Digest as _, Sha256};
 
 use crate::ir::{Exe, Program};
@@ -221,18 +221,39 @@ fn parse(text: &str) -> Result<Vec<Entry>, String> {
 }
 
 fn render(entries: &[Entry]) -> String {
-    let mut doc = KdlDocument::new();
+    use std::fmt::Write as _;
+    let mut out = String::new();
     for entry in entries {
-        let mut node = KdlNode::new("trust");
-        node.entries_mut().push(KdlEntry::new(entry.path.clone()));
-        node.entries_mut()
-            .push(KdlEntry::new_prop("digest", entry.digest.clone()));
-        node.entries_mut()
-            .push(KdlEntry::new_prop("at", entry.at.clone()));
-        doc.nodes_mut().push(node);
+        let _ = writeln!(
+            out,
+            "trust {} digest={} at={}",
+            kdl_string(&entry.path),
+            kdl_string(&entry.digest),
+            kdl_string(&entry.at)
+        );
     }
-    doc.autoformat();
-    doc.to_string()
+    out
+}
+
+/// A KDL quoted string. Quotes, backslashes and every control character are escaped, since
+/// KDL forbids some code points inside strings, and a path may hold any of them.
+fn kdl_string(text: &str) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_control()
+                || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}') =>
+            {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Changes the store in `dir` under its lock: reads it, applies `change`, and writes it to
@@ -257,6 +278,13 @@ fn update<T>(dir: &Path, change: impl FnOnce(&mut Vec<Entry>) -> T) -> Result<T,
         .map_err(|(_, e)| Problem::Io(format!("cannot lock the trust store: {e}")))?;
     let mut entries = read(dir)?;
     let result = change(&mut entries);
+    let text = render(&entries);
+    // Never write a store that would not read back as written: it would turn trust off.
+    if parse(&text).as_ref() != Ok(&entries) {
+        return Err(Problem::Io(
+            "cannot write the trust store: an entry does not survive a round trip".into(),
+        ));
+    }
     let temp = dir.join(format!("{STORE}.{}", std::process::id()));
     let _ = std::fs::remove_file(&temp);
     let mut file = OpenOptions::new()
@@ -265,7 +293,7 @@ fn update<T>(dir: &Path, change: impl FnOnce(&mut Vec<Entry>) -> T) -> Result<T,
         .mode(0o600)
         .open(&temp)
         .map_err(|e| io("write the trust store", e))?;
-    file.write_all(render(&entries).as_bytes())
+    file.write_all(text.as_bytes())
         .and_then(|()| file.sync_all())
         .map_err(|e| io("write the trust store", e))?;
     std::fs::rename(&temp, dir.join(STORE)).map_err(|e| io("replace the trust store", e))?;
@@ -375,7 +403,7 @@ mod tests {
     #[test]
     fn the_store_round_trips() {
         let entries = vec![Entry {
-            path: "/a/\"q\" b.korin".into(),
+            path: "/a/\"q\" b\\\u{1b}[31m\u{7f}\u{202e}.korin".into(),
             digest: "ab".into(),
             at: "2026-12-10T18:00:00Z".into(),
         }];

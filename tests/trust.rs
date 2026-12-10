@@ -272,3 +272,16 @@ fn a_run_without_a_terminal_never_uses_trust() {
     assert_eq!(out.code, 0, "{}", out.text);
     assert!(!out.text.contains("trusted"), "{}", out.text);
 }
+
+#[test]
+fn a_path_with_control_characters_prints_escaped() {
+    let dir = Dir::new();
+    let name = "w\u{1b}[31m.korin";
+    dir.wizard(name, "stage \"a\"\n  read true\n");
+    let out = dir.trust(&[name]);
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert!(!out.text.contains('\u{1b}'), "{:?}", out.text);
+    let listed = status(&dir);
+    assert!(!listed.contains('\u{1b}'), "{listed:?}");
+    assert!(listed.contains("current"), "{listed:?}");
+}

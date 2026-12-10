@@ -1547,7 +1547,7 @@ impl<'p> Runner<'p> {
         if self.trusted.is_some() {
             self.say("# trusted — gates off; `confirm` and `ask` still ask");
         } else if let crate::trust::State::Untrusted(Some(why)) = &self.opts.trust {
-            self.say(&format!("# {why}"));
+            self.say(&format!("# {}", render::escape_controls(why)));
         }
     }
 

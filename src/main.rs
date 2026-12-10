@@ -443,7 +443,7 @@ fn trust(file: Option<&std::path::Path>, revoke: bool, list: bool) -> ExitCode {
     if list {
         let entries = match korin::trust::list() {
             Ok(entries) => entries,
-            Err(why) => return refuse(&why),
+            Err(why) => return refuse(&korin::render::escape_controls(&why)),
         };
         if entries.is_empty() {
             println!("no wizard is trusted");
@@ -462,7 +462,11 @@ fn trust(file: Option<&std::path::Path>, revoke: bool, list: bool) -> ExitCode {
                 }
                 Err(_) => "stale: it no longer compiles",
             };
-            println!("{}  {}  {status}", entry.path, entry.at);
+            println!(
+                "{}  {}  {status}",
+                korin::render::escape_controls(&entry.path),
+                korin::render::escape_controls(&entry.at)
+            );
         }
         return ExitCode::SUCCESS;
     }
@@ -473,14 +477,20 @@ fn trust(file: Option<&std::path::Path>, revoke: bool, list: bool) -> ExitCode {
         let path = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
         return match korin::trust::revoke(&path) {
             Ok(true) => {
-                println!("{} is no longer trusted", path.display());
+                println!(
+                    "{} is no longer trusted",
+                    korin::render::escape_controls(&path.display().to_string())
+                );
                 ExitCode::SUCCESS
             }
             Ok(false) => {
-                println!("{} was not trusted", path.display());
+                println!(
+                    "{} was not trusted",
+                    korin::render::escape_controls(&path.display().to_string())
+                );
                 ExitCode::SUCCESS
             }
-            Err(why) => refuse(&why),
+            Err(why) => refuse(&korin::render::escape_controls(&why)),
         };
     }
     let program = match compile_path(file) {
@@ -497,11 +507,14 @@ fn trust(file: Option<&std::path::Path>, revoke: bool, list: bool) -> ExitCode {
         Ok(()) => {
             println!(
                 "{} is trusted: its gates and pauses open by themselves until it or a script changes",
-                program.file.path.display()
+                korin::render::escape_controls(&program.file.path.display().to_string())
             );
             ExitCode::SUCCESS
         }
-        Err(why) => refuse(&format!("cannot trust {}: {why}", file.display())),
+        Err(why) => refuse(&korin::render::escape_controls(&format!(
+            "cannot trust {}: {why}",
+            file.display()
+        ))),
     }
 }
 
