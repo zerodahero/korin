@@ -1,4 +1,4 @@
-Run a wizard without gates or pauses from now on, while it and its scripts stay as they are. `confirm`, `ask` and checks still ask
+Run a wizard without gates or pauses from now on, while it, its scripts and the programs it runs by path stay as they are. `confirm`, `ask` and checks still ask
 
 Usage: korin trust [OPTIONS] [FILE]
 

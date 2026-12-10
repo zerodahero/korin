@@ -1,7 +1,7 @@
 //! Trust: a wizard the user approved with `korin trust` runs without gates or pauses, while
 //! it holds the bytes it held then. The store is a file in the user's state directory, keyed
-//! by the wizard's path, with a digest of its manifest: every source the wizard compiled from
-//! and every script it runs.
+//! by the wizard's path, with a digest of its manifest: every source the wizard compiled from,
+//! every script it runs, and every other executable it runs by path.
 //!
 //! Trust guards against the wizard changing, not against someone who can write files as the
 //! user: such a writer could edit the store itself.
@@ -21,32 +21,33 @@ const STORE: &str = "trust.kdl";
 /// The lock that grant and revoke hold while they rewrite the store.
 const LOCK: &str = "trust.lock";
 
-/// Every source a wizard compiled from and every script it runs, each with its hash.
+/// Every source a wizard compiled from, and every script and path executable it runs, each
+/// with its hash.
 #[derive(Debug, Clone)]
 pub struct Manifest {
-    /// `(identity, sha256)`, sorted by identity: `source:<key>` and `script:<path>`.
+    /// `(identity, sha256)`, sorted by identity: `source:<key>` and `exe:<path>`.
     entries: Vec<(String, Vec<u8>)>,
     /// What could not be read. A manifest with any is incomplete, and trusts nothing.
     pub missing: Vec<String>,
 }
 
 impl Manifest {
-    /// The manifest of a compiled program. Sources come as the compiler read them; scripts
-    /// are read now, from where a run would find them.
+    /// The manifest of a compiled program. Sources come as the compiler read them;
+    /// executables are read now, from where a run would find them.
     pub fn of(program: &Program) -> Self {
         let mut entries = Vec::new();
         let mut missing = Vec::new();
         for (key, file) in &program.sources {
             entries.push((format!("source:{key}"), sha256(file.text.as_bytes())));
         }
-        for exe in program.scripts() {
+        for exe in program.trusted_executables() {
             let resolved = match exe {
                 Exe::Name(name) => crate::run::find_on_path(name),
                 Exe::Path(path) => crate::run::is_executable(path).then(|| path.clone()),
             };
             match resolved.map(|path| (std::fs::read(&path), path)) {
                 Some((Ok(bytes), path)) => {
-                    entries.push((format!("script:{}", path.display()), sha256(&bytes)));
+                    entries.push((format!("exe:{}", path.display()), sha256(&bytes)));
                 }
                 _ => missing.push(exe.display()),
             }
@@ -73,9 +74,9 @@ impl Manifest {
         hex(&hasher.finalize())
     }
 
-    /// The hash a script at `path` had when the manifest was made.
-    pub fn script(&self, path: &Path) -> Option<&[u8]> {
-        let identity = format!("script:{}", path.display());
+    /// The hash the executable at `path` had when the manifest was made.
+    pub fn executable(&self, path: &Path) -> Option<&[u8]> {
+        let identity = format!("exe:{}", path.display());
         self.entries
             .iter()
             .find(|(id, _)| *id == identity)

@@ -260,7 +260,7 @@ guide's pause, and whether a run can start there with `--from`. See [Gates](gate
 ```
 
 `korin trust <file>` lets the wizard run without its gates and pauses, in a terminal, until
-the wizard, a module it imports, or a script it runs changes. `confirm`, `ask` and retry
+the wizard, a module it imports, a script it runs, or a program it runs by path changes. `confirm`, `ask` and retry
 prompts still ask. See [Trust](gates.md#trust-run-a-routine-wizard-straight-through).
 
 ```sh
@@ -276,7 +276,7 @@ The store is a file in `$KORIN_STATE`, else `$XDG_STATE_HOME/korin`, else
 `~/.local/state/korin`; each must be an absolute path to count. korin creates it readable by
 you alone, and trusts nothing when the store or its directory belongs to another user, when
 others may write to it, or when it is not a trust file. `korin trust` exits 2 when it refuses:
-for a wizard with [`trust never`](file.md#trust-never), a script it cannot read, or a store it
+for a wizard with [`trust never`](file.md#trust-never), a script or program it cannot read, or a store it
 cannot use.
 
 ## `korin fmt`

@@ -78,7 +78,7 @@ impl Dir {
     }
 }
 
-const WIZARD: &str = "use \"./lib/m.korin\"\nstage \"a\"\n  script mutate ./go.sh\n  script read helper\n  mutate tool\n";
+const WIZARD: &str = "use \"./lib/m.korin\"\nstage \"a\"\n  script mutate ./go.sh\n  script read helper\n  mutate tool\n  read ./look.sh\n";
 
 fn setup() -> Dir {
     let dir = Dir::new();
@@ -87,6 +87,7 @@ fn setup() -> Dir {
     dir.script("go.sh", "echo go");
     dir.script("bin/helper", "echo help");
     dir.script("bin/tool", "echo tool");
+    dir.script("look.sh", "echo look");
     dir
 }
 
@@ -119,9 +120,9 @@ fn trust_grants_lists_and_revokes() {
 type Change = (&'static str, fn(&Dir), bool);
 
 #[test]
-fn an_edit_to_the_wizard_or_a_script_makes_trust_stale() {
+fn an_edit_to_the_wizard_or_an_executable_it_hashes_makes_trust_stale() {
     // Each change, made after `korin trust`, and whether it drops trust.
-    let changes: [Change; 5] = [
+    let changes: [Change; 6] = [
         (
             "the wizard",
             |d| d.wizard("w.korin", &format!("{WIZARD}  note \"x\"\n")),
@@ -140,6 +141,11 @@ fn an_edit_to_the_wizard_or_a_script_makes_trust_stale() {
         (
             "a script on PATH",
             |d| d.script("bin/helper", "echo changed"),
+            true,
+        ),
+        (
+            "a tool by path",
+            |d| d.script("look.sh", "echo changed"),
             true,
         ),
         (

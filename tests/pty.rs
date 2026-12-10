@@ -3566,3 +3566,41 @@ fn the_skip_dialog_from_a_check_can_be_cancelled_or_take_dependents() {
     assert!(report_of(dir.path()).contains("| 1.1 | first | not reached |"));
     assert!(!s.text().contains("$ echo hi"), "{}", s.text());
 }
+
+/// A trusted wizard whose stages run a script and a tool by path, as written in `w.korin`.
+fn path_tools_setup(stage_1: &str) -> tempfile::TempDir {
+    let dir = setup(
+        &format!("{stage_1}stage \"b\"\n  script mutate ./go.sh\n  mutate ./tool.sh\n"),
+        &[("edit-tool", "echo 'echo changed' >> \"$PWD/tool.sh\"")],
+    );
+    for name in ["go.sh", "tool.sh"] {
+        let file = dir.path().join(name);
+        std::fs::write(&file, "#!/bin/sh\necho ran\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    trust_wizard(dir.path());
+    dir
+}
+
+#[test]
+fn a_trusted_stage_with_executables_by_path_opens_by_itself() {
+    let dir = path_tools_setup("stage \"a\"\n  read true\n");
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert_eq!(s.text().matches("(trusted)").count(), 2, "{}", s.text());
+    assert!(!s.text().contains("Run stage"), "{}", s.text());
+}
+
+#[test]
+fn a_tool_by_path_changed_during_a_trusted_run_gates_its_stage() {
+    let dir = path_tools_setup("stage \"a\"\n  mutate edit-tool\n");
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 2?");
+    assert!(
+        s.text().contains("tool.sh changed since `korin trust`"),
+        "{}",
+        s.text()
+    );
+    s.answer("n");
+    assert_eq!(s.wait(), 1, "{}", s.text());
+}

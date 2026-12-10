@@ -6,7 +6,7 @@ Commands:
   check    Parse and check a wizard without running anything
   plan     Print every stage and command, with placeholders for values not yet known
   run      Run a wizard. Each stage is shown, and approved at its gate, before it runs
-  trust    Run a wizard without gates or pauses from now on, while it and its scripts stay as they are. `confirm`, `ask` and checks still ask
+  trust    Run a wizard without gates or pauses from now on, while it, its scripts and the programs it runs by path stay as they are. `confirm`, `ask` and checks still ask
   fmt      Format wizard and module files in place
   modules  List the built-in modules and their templates
   config   Show the config file's path and each setting's value, with where it comes from

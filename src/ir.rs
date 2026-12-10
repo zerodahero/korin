@@ -375,16 +375,19 @@ impl Program {
         self.preflight.iter().chain(&self.stages)
     }
 
-    /// The executable of every `script` step, each once.
-    pub fn scripts(&self) -> Vec<&Exe> {
+    /// The executables trust hashes, each once: every `script` step's, and every other
+    /// command's that names its executable by path. A tool found by name on `PATH`, such as
+    /// `kubectl`, is left out.
+    pub fn trusted_executables(&self) -> Vec<&Exe> {
         fn walk<'a>(steps: &'a [Step], out: &mut Vec<&'a Exe>) {
             for step in steps {
                 match &step.kind {
                     StepKind::Command(c)
-                        if matches!(
-                            c.kind,
-                            CommandKind::ScriptRead | CommandKind::ScriptMutate
-                        ) =>
+                        if matches!(c.exe, Exe::Path(_))
+                            || matches!(
+                                c.kind,
+                                CommandKind::ScriptRead | CommandKind::ScriptMutate
+                            ) =>
                     {
                         if !out.contains(&&c.exe) {
                             out.push(&c.exe);

@@ -1934,23 +1934,37 @@ impl<'p> Runner<'p> {
         }
     }
 
-    /// Whether every script the stage runs was pinned at its start with the bytes `korin
-    /// trust` approved. A script with no pin, such as one that could not be read, does not
-    /// match. When one does not, the stage gates, and the run log says why.
+    /// Whether every executable of the stage that trust hashes holds the bytes `korin trust`
+    /// approved. A script must have been pinned at the stage's start with them; a script
+    /// with no pin, such as one that could not be read, does not match. Another executable
+    /// named by path is read now. When one does not match, the stage gates, and the run log
+    /// says why.
     fn stage_matches_trust(&self, stage: &ir::Stage) -> bool {
         let Some(manifest) = &self.trusted else {
             return false;
         };
-        let changed: Vec<PathBuf> = self
-            .scripts_in(stage.steps.iter())
-            .into_iter()
+        let scripts = self.scripts_in(stage.steps.iter());
+        let mut changed: Vec<PathBuf> = scripts
+            .iter()
             .filter(|file| {
                 !matches!(
-                    (self.pins.get(file), manifest.script(file)),
+                    (self.pins.get(*file), manifest.executable(file)),
                     (Some(pin), Some(hash)) if pin.hash == hash
                 )
             })
+            .cloned()
             .collect();
+        for file in self.path_executables_in(&stage.steps) {
+            if scripts.contains(&file) || changed.contains(&file) {
+                continue;
+            }
+            let now = std::fs::read(&file)
+                .ok()
+                .map(|b| Sha256::digest(&b).to_vec());
+            if now.as_deref() != manifest.executable(&file) || now.is_none() {
+                changed.push(file);
+            }
+        }
         for file in &changed {
             self.say(&format!(
                 "# warn: {} changed since `korin trust`; this stage gates",
@@ -1958,6 +1972,33 @@ impl<'p> Runner<'p> {
             ));
         }
         changed.is_empty()
+    }
+
+    /// The files of the commands in `steps` that name their executable by path, resolved
+    /// before stage 1, inside blocks and templates too, each once.
+    fn path_executables_in(&self, steps: &[Step]) -> Vec<PathBuf> {
+        fn walk(runner: &Runner<'_>, steps: &[Step], out: &mut Vec<PathBuf>) {
+            for step in steps {
+                match &step.kind {
+                    StepKind::Command(c) => {
+                        if let ir::Exe::Path(_) = c.exe
+                            && let Some(file) = runner.exes.get(&c.exe.display())
+                            && !out.contains(file)
+                        {
+                            out.push(file.clone());
+                        }
+                    }
+                    StepKind::When { body, .. }
+                    | StepKind::Each { body, .. }
+                    | StepKind::Poll { body, .. }
+                    | StepKind::Call { body, .. } => walk(runner, body, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(self, steps, &mut out);
+        out
     }
 
     /// Whether a script's file still holds the bytes pinned for the stage.

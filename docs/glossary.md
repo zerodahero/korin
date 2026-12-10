@@ -492,7 +492,7 @@ its note. Commands never run again from it. Code: `Runner::checks_list`.
 ### Trust
 
 A user's choice, made with `korin trust`, to let a wizard open its own gates and pauses in a
-terminal while it and its scripts stay as they were. Not `--yes`, which needs no terminal and
+terminal while it, its scripts and the programs it runs by path stay as they were. Not `--yes`, which needs no terminal and
 approves for one run. Code: `trust::State`.
 
 - UI label: trusted
@@ -500,7 +500,8 @@ approves for one run. Code: `trust::State`.
 
 ### Manifest
 
-Every source a wizard compiled from and every script it runs, each with its hash. Trust
+Every source a wizard compiled from, every script it runs, and every program it runs by
+path, each with its hash. Trust
 records the manifest's digest. Code: `trust::Manifest`.
 
 - UI label: none
