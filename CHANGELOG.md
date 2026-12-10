@@ -4,6 +4,11 @@ Notable changes to korin, by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-10
+
+### Features
+
+- Add checks and trust (#4)
 ## [0.3.0] - 2026-11-30
 
 ### Features
