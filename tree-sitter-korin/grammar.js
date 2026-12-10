@@ -64,6 +64,7 @@ module.exports = grammar({
       $.gates,
       $.mode,
       $.unattended,
+      $.trust,
       $.allow,
       $.env_file,
       $.use,
@@ -84,6 +85,8 @@ module.exports = grammar({
     mode: $ => seq('mode', field('mode', choice('stepwise', 'guide')), $._newline),
 
     unattended: $ => seq('unattended', 'allowed', $._newline),
+
+    trust: $ => seq('trust', 'never', $._newline),
 
     allow: $ => seq(
       'allow',

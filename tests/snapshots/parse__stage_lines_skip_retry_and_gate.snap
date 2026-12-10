@@ -1,5 +1,6 @@
 ---
 source: tests/parse.rs
+assertion_line: 133
 expression: "wizard(concat!(\"korin 1\\n\", \"title \\\"t\\\"\\n\", \"stage \\\"s\\\"\\n\",\n\"  gate \\\"Ship {tag}?\\\"\\n\", \"  retry\\n\", \"  mutate true\\n\",))"
 ---
 Wizard {
@@ -10,6 +11,7 @@ Wizard {
         mode: Stepwise,
         mode_span: None,
         unattended: None,
+        trust_never: None,
         allow: None,
         env_files: [],
     },

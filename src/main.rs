@@ -98,6 +98,22 @@ enum Cmd {
         /// set by `KORIN_REQUIRE_ENTER=1` or the config key `require-enter`.
         #[arg(long)]
         require_enter: bool,
+        /// Gate this run as usual, even if `korin trust` covers the wizard.
+        #[arg(long)]
+        gates: bool,
+    },
+    /// Run a wizard without gates or pauses from now on, while it and its scripts stay as
+    /// they are. `confirm`, `ask` and checks still ask.
+    Trust {
+        /// The wizard file.
+        #[arg(required_unless_present = "list")]
+        file: Option<PathBuf>,
+        /// Stop trusting the wizard.
+        #[arg(long, conflicts_with = "list")]
+        revoke: bool,
+        /// List every trusted wizard, and whether it is still as it was.
+        #[arg(long)]
+        list: bool,
     },
     /// Format wizard and module files in place.
     Fmt {
@@ -184,11 +200,12 @@ fn main() -> ExitCode {
             kill_grace,
             require_enter: _,
             script_lines: _,
+            gates,
         } => match select(file, from) {
             Ok((file, from)) => run(
                 &file,
                 params,
-                yes,
+                (yes, gates),
                 from,
                 (skip, skip_preflight, set),
                 kill_grace,
@@ -197,6 +214,7 @@ fn main() -> ExitCode {
             ),
             Err(message) => usage(&message),
         },
+        Cmd::Trust { file, revoke, list } => trust(file.as_deref(), revoke, list),
         Cmd::Fmt { files, check } => fmt(&files, check),
         Cmd::Modules => {
             print!("{}", korin::stdlib::listing());
@@ -360,7 +378,7 @@ fn parse_param(text: &str) -> Result<(String, String), String> {
 fn run(
     file: &std::path::Path,
     params: Vec<(String, String)>,
-    yes: bool,
+    (yes, gates): (bool, bool),
     from: Start,
     (skip, skip_preflight, set): (Vec<String>, bool, Vec<(String, String)>),
     kill_grace: u64,
@@ -411,8 +429,86 @@ fn run(
         cwd,
         theme,
         invocation: invocation(),
+        trust: if gates {
+            korin::trust::State::Untrusted(None)
+        } else {
+            korin::trust::state(&program)
+        },
     };
     ExitCode::from(korin::run::run(&program, options).exit_code())
+}
+
+/// `korin trust`: grants, revokes or lists trust.
+fn trust(file: Option<&std::path::Path>, revoke: bool, list: bool) -> ExitCode {
+    if list {
+        let entries = match korin::trust::list() {
+            Ok(entries) => entries,
+            Err(why) => return refuse(&why),
+        };
+        if entries.is_empty() {
+            println!("no wizard is trusted");
+        }
+        for entry in entries {
+            let status = match compile_path(std::path::Path::new(&entry.path)) {
+                Ok((program, _)) => {
+                    let manifest = korin::trust::Manifest::of(&program);
+                    if program.trust_never {
+                        "ignored: the wizard says `trust never`"
+                    } else if manifest.complete() && manifest.digest() == entry.digest {
+                        "current"
+                    } else {
+                        "stale: it changed since `korin trust`"
+                    }
+                }
+                Err(_) => "stale: it no longer compiles",
+            };
+            println!("{}  {}  {status}", entry.path, entry.at);
+        }
+        return ExitCode::SUCCESS;
+    }
+    let Some(file) = file else {
+        return usage("missing wizard file");
+    };
+    if revoke {
+        let path = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+        return match korin::trust::revoke(&path) {
+            Ok(true) => {
+                println!("{} is no longer trusted", path.display());
+                ExitCode::SUCCESS
+            }
+            Ok(false) => {
+                println!("{} was not trusted", path.display());
+                ExitCode::SUCCESS
+            }
+            Err(why) => refuse(&why),
+        };
+    }
+    let program = match compile_path(file) {
+        Ok((program, diags)) => {
+            report(&diags, Format::Human);
+            program
+        }
+        Err(diags) => {
+            report(&diags, Format::Human);
+            return ExitCode::FAILURE;
+        }
+    };
+    match korin::trust::grant(&program) {
+        Ok(()) => {
+            println!(
+                "{} is trusted: its gates and pauses open by themselves until it or a script changes",
+                program.file.path.display()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(why) => refuse(&format!("cannot trust {}: {why}", file.display())),
+    }
+}
+
+/// Reports why korin refuses, and exits 2.
+fn refuse(message: &str) -> ExitCode {
+    eprintln!("error: {message}");
+    ExitCode::from(2)
 }
 
 fn fmt(files: &[PathBuf], check: bool) -> ExitCode {

@@ -150,6 +150,8 @@ pager. The program gets a redacted copy, named with the kind's extension.
   default is 20, and `0` never shows one. See [`script`](steps.md#what-the-gate-shows).
 - `--kill-grace <seconds>` sets how long korin waits between `SIGTERM` and `SIGKILL` when it
   stops a command.
+- `--gates` asks at every gate and pause as usual, even when [`korin trust`](#korin-trust)
+  covers the wizard. It lasts for this run only.
 - `--require-enter` makes gates and `confirm` take `y` or `n` followed by Enter, instead of a
   single key, and `f` followed by Enter switches the view. `Y` followed by Enter is yes to
   every read. A pause then continues on an empty line or on `y`. Setting `KORIN_REQUIRE_ENTER=1` does the same.
@@ -245,6 +247,32 @@ agents:
 `korin plan` prints every stage and step, with placeholders for values not known until the
 run. It marks each stage as mutating or read-only, with a gate, without one, or with a
 guide's pause, and whether a run can start there with `--from`. See [Gates](gates.md#korin-plan) for an example.
+
+## `korin trust`
+
+```text
+--8<-- "docs-site/docs/generated/help/trust.txt"
+```
+
+`korin trust <file>` lets the wizard run without its gates and pauses, in a terminal, until
+the wizard, a module it imports, or a script it runs changes. `confirm`, `ask` and retry
+prompts still ask. See [Trust](gates.md#trust-run-a-routine-wizard-straight-through).
+
+```sh
+korin trust release.korin
+korin trust --list
+korin trust --revoke release.korin
+```
+
+`--list` shows each trusted wizard, when you trusted it, and whether it is still `current`.
+A `stale` wizard changed since; run `korin trust` on it again once you have read the change.
+
+The store is a file in `$KORIN_STATE`, else `$XDG_STATE_HOME/korin`, else
+`~/.local/state/korin`; each must be an absolute path to count. korin creates it readable by
+you alone, and trusts nothing when the store or its directory belongs to another user, when
+others may write to it, or when it is not a trust file. `korin trust` exits 2 when it refuses:
+for a wizard with [`trust never`](file.md#trust-never), a script it cannot read, or a store it
+cannot use.
 
 ## `korin fmt`
 

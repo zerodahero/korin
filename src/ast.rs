@@ -91,6 +91,8 @@ pub struct Header {
     /// The `mode` line, if the wizard has one.
     pub mode_span: Option<Span>,
     pub unattended: Option<Span>,
+    /// The `trust never` line: `korin trust` refuses the wizard, and every run gates.
+    pub trust_never: Option<Span>,
     pub allow: Option<Vec<Spanned<String>>>,
     /// The header's `env file "<path>"` lines, in order.
     pub env_files: Vec<Spanned<String>>,

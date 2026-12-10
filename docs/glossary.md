@@ -464,6 +464,37 @@ step (`R`). Only a stage with a `retry` line offers it. Code: `ir::Stage::retry`
 - UI label: retry
 - Avoid: rerun, resume (resume is `--from`)
 
+### Trust
+
+A user's choice, made with `korin trust`, to let a wizard open its own gates and pauses in a
+terminal while it and its scripts stay as they were. Not `--yes`, which needs no terminal and
+approves for one run. Code: `trust::State`.
+
+- UI label: trusted
+- Avoid: allowlist, auto-approve, whitelist
+
+### Manifest
+
+Every source a wizard compiled from and every script it runs, each with its hash. Trust
+records the manifest's digest. Code: `trust::Manifest`.
+
+- UI label: none
+- Avoid: lockfile
+
+### Trust store
+
+The file in the user's state directory that records each trusted wizard's path and manifest
+digest. Code: `trust::read`, `trust::state_dir`.
+
+- UI label: trust store
+
+### `trust never`
+
+A header line that keeps a wizard out of trust: `korin trust` refuses it, and every run gates.
+Code: `Header::trust_never`, `Program::trust_never`.
+
+- UI label: `trust never`
+
 ### Stage picker
 
 The list a bare `--from` shows, to choose the stage a run starts at. It shows what the

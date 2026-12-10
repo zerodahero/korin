@@ -171,6 +171,7 @@ impl<'a> Parser<'a> {
         let mut gates: Option<(GateMode, Span)> = None;
         let mut mode: Option<(Mode, Span)> = None;
         let mut unattended: Option<Span> = None;
+        let mut trust_never: Option<Span> = None;
         let mut allow: Option<(Vec<Spanned<String>>, Span)> = None;
         let mut env_files = Vec::new();
         let mut uses = Vec::new();
@@ -190,7 +191,7 @@ impl<'a> Parser<'a> {
             };
             let header_keyword = matches!(
                 keyword.as_str(),
-                "title" | "gates" | "mode" | "unattended" | "allow" | "env"
+                "title" | "gates" | "mode" | "unattended" | "trust" | "allow" | "env"
             );
             if header_keyword && (!stages.is_empty() || preflight.is_some()) {
                 self.errors.push(self.err(
@@ -242,6 +243,12 @@ impl<'a> Parser<'a> {
                     cur.expect_keyword("allowed")?;
                     cur.expect_end()?;
                     set_once(self.file, &mut unattended, node.span(), node.span(), "unattended")
+                }),
+                "trust" => self.no_children(node).and_then(|()| {
+                    cur.expect_keyword("trust")?;
+                    cur.expect_keyword("never")?;
+                    cur.expect_end()?;
+                    set_once(self.file, &mut trust_never, node.span(), node.span(), "trust")
                 }),
                 "allow" => self.no_children(node).and_then(|()| {
                     cur.expect_keyword("allow")?;
@@ -338,6 +345,7 @@ impl<'a> Parser<'a> {
                 mode: mode.map(|(mode, _)| mode).unwrap_or_default(),
                 mode_span: mode.map(|(_, span)| span),
                 unattended,
+                trust_never,
                 allow: allow.map(|(names, _)| names),
                 env_files,
             },

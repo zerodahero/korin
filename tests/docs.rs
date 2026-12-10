@@ -59,6 +59,7 @@ struct Sidecar {
     #[serde(default)]
     answers: Vec<String>,
     /// A shell command run first, with `sh -c`, in the directory the example was copied to.
+    /// `$KORIN` is the korin binary.
     setup: Option<String>,
     /// Copies the wizard to this name before the run, so the transcript shows the name a
     /// reader uses.
@@ -315,6 +316,8 @@ fn transcript(sidecar_path: &Path) -> Result<Transcript, String> {
             .current_dir(&place)
             .env_clear()
             .envs(&env)
+            // Lets a setup run korin itself, such as `"$KORIN" trust w.korin`.
+            .env("KORIN", KORIN)
             .output()
             .unwrap();
         if !out.status.success() {
@@ -716,7 +719,7 @@ fn escape(text: &str) -> String {
 
 #[test]
 fn cli_help_and_modules_match() {
-    let outputs: [(&str, &[&str]); 8] = [
+    let outputs: [(&str, &[&str]); 9] = [
         ("help/korin.txt", &["--help"]),
         ("help/run.txt", &["run", "--help"]),
         ("help/plan.txt", &["plan", "--help"]),
@@ -724,6 +727,7 @@ fn cli_help_and_modules_match() {
         ("help/fmt.txt", &["fmt", "--help"]),
         ("help/modules.txt", &["modules", "--help"]),
         ("help/config.txt", &["config", "--help"]),
+        ("help/trust.txt", &["trust", "--help"]),
         ("modules.txt", &["modules"]),
     ];
     let mut failures = Vec::new();

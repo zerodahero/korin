@@ -1,0 +1,10 @@
+korin 1
+title "Publish a build"
+gates mutating
+
+stage "Check"
+  read echo "build 42 is green"
+
+stage "Publish"
+  mutate echo "published build 42"
+  confirm "Does the release page show build 42?"

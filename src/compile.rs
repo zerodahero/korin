@@ -556,6 +556,14 @@ impl Compiler {
             gates: wizard.header.gates,
             mode: wizard.header.mode,
             unattended: wizard.header.unattended.is_some(),
+            trust_never: wizard.header.trust_never.is_some(),
+            sources: std::iter::once((file.path.display().to_string(), Arc::clone(file)))
+                .chain(
+                    self.mods
+                        .iter()
+                        .map(|m| (m.key.clone(), Arc::clone(&m.file))),
+                )
+                .collect(),
             params,
             preflight,
             stages,

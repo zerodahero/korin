@@ -156,6 +156,9 @@ pub struct Options {
     pub theme: Theme,
     /// The command line, shown in the run's intro.
     pub invocation: String,
+    /// Whether `korin trust` covers the wizard as it is now. A run uses it only with a
+    /// terminal.
+    pub trust: crate::trust::State,
 }
 
 /// How a run ended. The exit code follows from it.
@@ -593,6 +596,9 @@ struct Runner<'p> {
     /// bytes and their hash. Previews show these bytes, and a script whose file no longer
     /// matches its pin does not run.
     pins: HashMap<PathBuf, Pin>,
+    /// The manifest `korin trust` approved, when the run is trusted: its gates and pauses
+    /// open by themselves while each stage's scripts match it.
+    trusted: Option<crate::trust::Manifest>,
     /// The width of each part of the program's step ids, so ids line up in every preview
     /// and in the pane.
     id_columns: render::IdColumns,
@@ -697,6 +703,10 @@ impl<'p> Runner<'p> {
             .map_err(|e| Stop::failed(format!("cannot create the run directory: {e}")))?;
         let signals = Signals::install()
             .map_err(|e| Stop::failed(format!("cannot install signal handlers: {e}")))?;
+        let trusted = match &opts.trust {
+            crate::trust::State::Trusted(manifest) if tty => Some(manifest.clone()),
+            _ => None,
+        };
         sweep_scratch();
         let scratch_root = std::env::temp_dir().join(format!(
             "korin-{}-{}",
@@ -762,6 +772,7 @@ impl<'p> Runner<'p> {
             hand_set: false,
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
+            trusted,
             id_columns: render::id_columns(p),
             previewing: Cell::new(false),
             prompt_scripts: RefCell::new(Vec::new()),
@@ -1533,6 +1544,11 @@ impl<'p> Runner<'p> {
             "╰─❯ {}",
             render::escape_controls(&self.opts.invocation)
         ));
+        if self.trusted.is_some() {
+            self.say("# trusted — gates off; `confirm` and `ask` still ask");
+        } else if let crate::trust::State::Untrusted(Some(why)) = &self.opts.trust {
+            self.say(&format!("# {why}"));
+        }
     }
 
     // ---- inputs ----
@@ -1805,6 +1821,32 @@ impl<'p> Runner<'p> {
                 self.pins.insert(file, Pin { bytes, hash });
             }
         }
+    }
+
+    /// Whether every script the stage runs was pinned at its start with the bytes `korin
+    /// trust` approved. A script with no pin, such as one that could not be read, does not
+    /// match. When one does not, the stage gates, and the run log says why.
+    fn stage_matches_trust(&self, stage: &ir::Stage) -> bool {
+        let Some(manifest) = &self.trusted else {
+            return false;
+        };
+        let changed: Vec<PathBuf> = self
+            .scripts_in(stage.steps.iter())
+            .into_iter()
+            .filter(|file| {
+                !matches!(
+                    (self.pins.get(file), manifest.script(file)),
+                    (Some(pin), Some(hash)) if pin.hash == hash
+                )
+            })
+            .collect();
+        for file in &changed {
+            self.say(&format!(
+                "# warn: {} changed since `korin trust`; this stage gates",
+                render::escape_controls(&home_relative(file))
+            ));
+        }
+        changed.is_empty()
     }
 
     /// Whether a script's file still holds the bytes pinned for the stage.
@@ -2686,6 +2728,22 @@ impl<'p> Runner<'p> {
                 self.journal
                     .event("pause", json!({"stage": id, "auto": true}));
                 self.journal.report("- continued by `--yes`");
+            }
+        } else if self.trusted.is_some() && self.stage_matches_trust(stage) {
+            // `korin trust` covers the wizard, and this stage's scripts are the ones it
+            // approved.
+            if gated {
+                opened = "approved (trusted)";
+                self.journal
+                    .event("gate_auto", json!({"stage": id, "reason": "trusted"}));
+                self.journal.report("- gate approved (trusted)");
+            } else {
+                opened = "continued (trusted)";
+                self.journal.event(
+                    "pause",
+                    json!({"stage": id, "auto": true, "reason": "trusted"}),
+                );
+                self.journal.report("- continued (trusted)");
             }
         } else if self.all_reads && !stage.mutating {
             // `Y` earlier in the run: a stage that only reads goes on without asking. A
@@ -5219,7 +5277,7 @@ fn slug(title: &str) -> String {
 /// Finds `name` on `PATH` and returns an absolute path. An empty or relative `PATH` entry is
 /// resolved against the cwd, so a step's own `env PATH=...` can never send the spawn to a
 /// different binary.
-fn find_on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let cwd = std::env::current_dir().ok()?;
     std::env::split_paths(&path)
@@ -5227,7 +5285,7 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
         .find(|candidate| is_executable(candidate))
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
@@ -5968,6 +6026,7 @@ mod tests {
             cwd: dir.to_path_buf(),
             theme: Theme::PLAIN,
             invocation: String::new(),
+            trust: crate::trust::State::Untrusted(None),
         }
     }
 

@@ -10,6 +10,7 @@ title "<text>"
 gates all | mutating           # optional; default all
 mode stepwise | guide          # optional; guide: read-only, no gates, a pause per stage
 unattended allowed             # optional; no confirm or interactive allowed then
+trust never                    # optional; `korin trust` refuses the wizard, so every run gates
 allow <program>, ...           # optional; the only programs that may run
 env file "<path>"              # optional, repeatable; a dotenv file env.NAME reads after the
                                # environment; path relative to the .korin file

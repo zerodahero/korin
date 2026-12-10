@@ -92,6 +92,8 @@ impl Env {
             .env("FAKE_AWS_DIR", self.path("aws"))
             // The developer's own config must never change a result.
             .env("KORIN_CONFIG", "/nonexistent/korin/config.kdl")
+            // Nor the developer's own trust store.
+            .env("KORIN_STATE", self.path("state"))
             .stdin(Stdio::null());
         cmd
     }

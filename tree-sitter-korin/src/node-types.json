@@ -1346,6 +1346,10 @@
           "named": true
         },
         {
+          "type": "trust",
+          "named": true
+        },
+        {
           "type": "unattended",
           "named": true
         },
@@ -1467,6 +1471,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "trust",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "unattended",
@@ -1931,6 +1940,10 @@
   },
   {
     "type": "title",
+    "named": false
+  },
+  {
+    "type": "trust",
     "named": false
   },
   {

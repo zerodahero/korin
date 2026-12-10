@@ -11,6 +11,7 @@
   "gates"
   "mode"
   "unattended"
+  "trust"
   "allow"
   "param"
   "preflight"

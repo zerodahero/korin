@@ -1,5 +1,6 @@
 ---
 source: tests/parse.rs
+assertion_line: 115
 expression: "wizard(concat!(\"korin 1\\n\", \"title \\\"t\\\"\\n\", \"gates mutating\\n\",\n\"unattended allowed\\n\", \"allow aws, ./scripts/fix.sh\\n\", \"use aws\\n\",\n\"use \\\"./lib/x.korin\\\" as x\\n\", \"param a required\\n\", \"param b secret\\n\",\n\"param c = \\\"{a}-c\\\"\\n\", \"stage \\\"s\\\"\\n\", \"  note \\\"hi\\\"\\n\",))"
 ---
 Wizard {
@@ -12,6 +13,7 @@ Wizard {
         unattended: Some(
             33..51,
         ),
+        trust_never: None,
         allow: Some(
             [
                 "aws" @ 58..61,

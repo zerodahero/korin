@@ -172,7 +172,7 @@ pub enum StepKind {
     },
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Exe {
     /// Looked up on `PATH` before stage 1.
     Name(String),
@@ -308,6 +308,11 @@ pub struct Program {
     pub gates: GateMode,
     pub mode: Mode,
     pub unattended: bool,
+    /// The header's `trust never` line.
+    pub trust_never: bool,
+    /// Every source the wizard compiled from, as read: the wizard itself, then each module it
+    /// imports, used or not, keyed as the compiler keys them (`builtin:<name>` for the stdlib).
+    pub sources: Vec<(String, Arc<SourceFile>)>,
     pub params: Vec<Param>,
     /// The read-only block before stage 1, numbered 0.
     pub preflight: Option<Stage>,
@@ -357,6 +362,36 @@ impl Program {
     /// The preflight, if any, then every stage, in run order.
     pub fn all_stages(&self) -> impl Iterator<Item = &Stage> {
         self.preflight.iter().chain(&self.stages)
+    }
+
+    /// The executable of every `script` step, each once.
+    pub fn scripts(&self) -> Vec<&Exe> {
+        fn walk<'a>(steps: &'a [Step], out: &mut Vec<&'a Exe>) {
+            for step in steps {
+                match &step.kind {
+                    StepKind::Command(c)
+                        if matches!(
+                            c.kind,
+                            CommandKind::ScriptRead | CommandKind::ScriptMutate
+                        ) =>
+                    {
+                        if !out.contains(&&c.exe) {
+                            out.push(&c.exe);
+                        }
+                    }
+                    StepKind::When { body, .. }
+                    | StepKind::Each { body, .. }
+                    | StepKind::Poll { body, .. }
+                    | StepKind::Call { body, .. } => walk(body, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out: Vec<&Exe> = Vec::new();
+        for stage in self.all_stages() {
+            walk(&stage.steps, &mut out);
+        }
+        out
     }
 
     /// Every executable the program may run.

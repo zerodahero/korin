@@ -1,0 +1,9 @@
+korin 1
+title "Roll back the database"
+gates mutating
+trust never
+
+param cluster required
+
+stage "Roll back"
+  mutate echo "restoring {cluster} from its last snapshot"

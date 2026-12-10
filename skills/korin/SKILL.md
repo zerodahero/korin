@@ -91,3 +91,7 @@ Give the person:
 The person runs the wizard in their own terminal, where they can read and answer each gate.
 A run without a terminal needs `unattended allowed` in the wizard and `--yes` on the command
 line; use that only when the person asks for an unattended run, such as a CI job.
+
+The person may later run `korin trust <file>` so a routine wizard opens its own gates; a
+change to the wizard or its scripts ends that. Never run `korin trust` yourself. Add
+`trust never` to a wizard whose changes are hard to undo, such as a rollback.

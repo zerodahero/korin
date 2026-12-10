@@ -35,6 +35,8 @@ fn start_with_env(dir: &Path, args: &[&str], env: &[(&str, PathBuf)]) -> Session
     cmd.env("TERM", "xterm-256color");
     // The developer's own config must never change a result.
     cmd.env("KORIN_CONFIG", "/nonexistent/korin/config.kdl");
+    // Nor the developer's own trust store.
+    cmd.env("KORIN_STATE", dir.join("state"));
     for (key, value) in env {
         cmd.env(key, value);
     }
@@ -3151,5 +3153,147 @@ fn ids_stay_on_wrapped_commands_and_asserts_at_a_gate_and_a_confirm() {
         );
     }
     s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+/// Runs `korin trust` on the test's wizard, with the test's own store.
+fn trust_wizard(dir: &Path) {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_korin"))
+        .args(["trust", "w.korin"])
+        .current_dir(dir)
+        .env("KORIN_CONFIG", "/nonexistent/korin/config.kdl")
+        .env("KORIN_STATE", dir.join("state"))
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                dir.join("bin").display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn journal_events(dir: &Path) -> String {
+    let runs = dir.join(".korin/runs");
+    let run = std::fs::read_dir(&runs)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::read_to_string(run.join("events.jsonl")).unwrap()
+}
+
+#[test]
+fn a_trusted_wizard_opens_its_gates_but_still_asks_a_confirm() {
+    let dir = setup(
+        "stage \"a\"\n  mutate touchit\n  confirm \"go on?\"\n  mutate touchit\n",
+        &[("touchit", "echo touched")],
+    );
+    trust_wizard(dir.path());
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("trusted — gates off");
+    s.wait_for("go on?");
+    assert!(!s.text().contains("Run stage 1?"), "{}", s.text());
+    assert!(s.text().contains("approved (trusted)"), "{}", s.text());
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let events = journal_events(dir.path());
+    assert!(events.contains(r#""reason":"trusted""#), "{events}");
+}
+
+#[test]
+fn a_script_changed_during_a_trusted_run_gates_its_stage() {
+    let dir = setup(
+        "stage \"a\"\n  mutate edit-it\nstage \"b\"\n  script mutate ./go.sh\n",
+        &[("edit-it", "echo 'echo changed' >> \"$PWD/go.sh\"")],
+    );
+    let go = dir.path().join("go.sh");
+    std::fs::write(&go, "#!/bin/sh\necho go\n").unwrap();
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+    trust_wizard(dir.path());
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 2?");
+    assert!(
+        s.text().contains("changed since `korin trust`"),
+        "{}",
+        s.text()
+    );
+    s.answer("n");
+    assert_eq!(s.wait(), 1, "{}", s.text());
+}
+
+#[test]
+fn an_unreadable_script_at_stage_start_gates_its_stage() {
+    // Stage 1 takes away read access to stage 2's script, which keeps its exec bits.
+    let dir = setup(
+        "stage \"a\"\n  mutate lock-it\nstage \"b\"\n  mutate touchit\n  script mutate ./go.sh\n",
+        &[
+            ("lock-it", "chmod 311 \"$PWD/go.sh\""),
+            ("touchit", "touch \"$PWD/touched\""),
+        ],
+    );
+    let go = dir.path().join("go.sh");
+    std::fs::write(&go, "#!/bin/sh\necho go\n").unwrap();
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+    trust_wizard(dir.path());
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 2?");
+    s.answer("n");
+    assert_eq!(s.wait(), 1, "{}", s.text());
+    // The mutation before the script never ran: the stage stopped at its gate.
+    assert!(!dir.path().join("touched").exists());
+    std::fs::set_permissions(&go, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[test]
+fn gates_flag_and_all_reads_still_gate_a_mutation() {
+    let dir = setup(
+        "stage \"a\"\n  read true\nstage \"b\"\n  mutate touchit\n",
+        &[("touchit", "echo touched")],
+    );
+    trust_wizard(dir.path());
+    let mut s = start(dir.path(), &["run", "w.korin", "--gates"]);
+    s.wait_for("Run stage 1?");
+    assert!(!s.text().contains("trusted"), "{}", s.text());
+    s.answer("Y");
+    s.wait_for("Run stage 2?");
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let events = journal_events(dir.path());
+    assert!(!events.contains("trusted"), "{events}");
+}
+
+#[test]
+fn yes_in_a_terminal_is_refused_even_when_trusted() {
+    let dir = setup("unattended allowed\nstage \"a\"\n  read true\n", &[]);
+    trust_wizard(dir.path());
+    let mut s = start(dir.path(), &["run", "w.korin", "--yes"]);
+    assert_eq!(s.wait(), 1, "{}", s.text());
+    assert!(
+        s.text().contains("`--yes` is for runs without a terminal"),
+        "{}",
+        s.text()
+    );
+}
+
+#[test]
+fn a_trusted_guide_still_pauses_before_an_interactive_step() {
+    let dir = setup(
+        "mode guide\nstage \"a\"\n  read true\nstage \"b\"\n  interactive fakeui\n",
+        &[("fakeui", "echo ui")],
+    );
+    trust_wizard(dir.path());
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("↵ open");
+    assert!(s.text().contains("continued (trusted)"), "{}", s.text());
+    s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }
