@@ -553,7 +553,8 @@ fn normalize(bytes: &[u8], home: &Path) -> Vec<u8> {
         .replace_all(bytes, &b"20260115T100000Z"[..])
         .into_owned();
     // The summary's header and each stage line it lists end in a time.
-    let header = regex::bytes::Regex::new(r"── (?:done|ended|failed|cancelled) · ").unwrap();
+    let header =
+        regex::bytes::Regex::new(r"── (?:done|ended|failed|checks failed|cancelled) · ").unwrap();
     if let Some(at) = header.find_iter(&out).last().map(|m| m.start()) {
         // A time follows a space, or the `m` that ends a color code.
         let time = regex::bytes::Regex::new(r"([ m])\d+(?:h\d{2}m|m\d{2}s|s)\b").unwrap();
