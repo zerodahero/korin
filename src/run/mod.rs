@@ -7,6 +7,7 @@ pub mod capture;
 pub mod journal;
 mod log;
 mod pane;
+pub mod picker;
 pub mod process;
 pub use log::Tone;
 pub use pane::Mark;
@@ -5793,6 +5794,18 @@ fn read_key_interruptible<T>(
     after: &str,
     answer: impl Fn(&[u8]) -> Option<(T, &'static str)>,
 ) -> Result<(T, &'static str), Stop> {
+    read_key_armed(signals, prompt, after, ARMING, answer)
+}
+
+/// [`read_key_interruptible`], discarding keys for `arming` after the prompt instead of
+/// [`ARMING`]. A list that redraws after every key arms only once, when it first shows.
+fn read_key_armed<T>(
+    signals: &Signals,
+    prompt: &str,
+    after: &str,
+    arming: Duration,
+    answer: impl Fn(&[u8]) -> Option<(T, &'static str)>,
+) -> Result<(T, &'static str), Stop> {
     use nix::sys::termios::{LocalFlags, SetArg, SpecialCharacterIndices, tcgetattr, tcsetattr};
     use std::io::Read as _;
 
@@ -5813,7 +5826,7 @@ fn read_key_interruptible<T>(
     let _restore = RestoreModes(restore);
     print!("{prompt}{after}");
     let _ = std::io::stdout().flush();
-    let armed = Instant::now() + ARMING;
+    let armed = Instant::now() + arming;
     loop {
         let [sig_int, sig_term, _] = signals.fds();
         let mut fds = [

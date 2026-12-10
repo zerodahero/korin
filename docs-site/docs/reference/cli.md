@@ -138,7 +138,8 @@ pager. The program gets a redacted copy, named with the kind's extension.
   In a terminal, press `Y` at a prompt instead: it stops the prompts of stages that only read,
   and keeps every other. See [Yes to every read](gates.md#yes-to-every-read-y).
 - `--from <stage>` starts at a later stage, by title or number. See
-  [Resume after a stop](../guides/resume.md).
+  [Resume after a stop](../guides/resume.md). `--from` with no stage lets you pick one: see
+  [Pick a start](#pick-a-start).
 - `--skip <stage>` skips a stage, by title or number. Repeat it for each stage. See
   [Skipping a stage](gates.md#skipping-a-stage).
 - `--set name=value` gives a capture or an expect of a skipped stage, so the stages that
@@ -165,6 +166,34 @@ stops the run there: give the value with `--set`, or skip that stage too.
 
 When a run stops, korin prints why, the step, and the journal path.
 
+### Pick a start
+
+`--from` with no stage lists the wizard's stages. Move with the arrow keys or `j` and `k`,
+and press Enter to start at the highlighted stage. `q` or Esc quits before anything runs:
+no preflight, and no journal.
+
+```korin title="pick.korin"
+--8<-- "docs-site/examples/reference/cli/pick.korin"
+```
+
+Under the list, korin names the values a run that starts there may ask for: the ones that
+earlier stages would have made. A value you give with `--set` or `--param` is left out.
+
+--8<-- "docs-site/docs/generated/transcripts/reference/cli/pick.prompt-2.html"
+
+The wizard can go in the stage's place, so you can add `--from` to the end of a command
+without moving anything:
+
+```sh
+korin run pick.korin --from
+korin run --from pick.korin
+```
+
+A path in the stage's place counts as the wizard only when the command has no wizard of its
+own, the path ends in `.korin`, and the file exists. Otherwise it is a stage's title.
+
+The list needs a terminal. Without one, give the stage: `--from Test`.
+
 ### Ctrl-C
 
 Ctrl-C during a command stops that command and the run: korin sends `SIGTERM` to the command
@@ -180,7 +209,8 @@ korin.
 
 `korin check` parses the wizard, expands every template, and runs every check without running
 any command. It exits 1 if it finds an error. `--from <stage>` also checks that a run can
-start at that stage.
+start at that stage. `--from` with no stage lets you [pick one](#pick-a-start), except with
+`--format json`.
 
 Warnings point at something that works but likely reads worse than it could. They do not
 change the exit code. One warns about a `confirm` that opens a gated stage: the gate has just

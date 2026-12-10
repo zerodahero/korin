@@ -1,0 +1,12 @@
+korin 1
+title "Ship a build"
+
+stage "Build"
+  read echo build-42
+    capture build = text
+
+stage "Test"
+  read echo "testing {build}"
+
+stage "Publish"
+  read echo "publishing {build}"

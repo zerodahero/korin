@@ -1,12 +1,12 @@
 Parse and check a wizard without running anything
 
-Usage: korin check [OPTIONS] <FILE>
+Usage: korin check [OPTIONS] [FILE]
 
 Arguments:
-  <FILE>  The wizard file
+  [FILE]  The wizard file. `--from x.korin` with no stage also names it
 
 Options:
       --color <COLOR>    When to use color: `auto` colors a terminal unless `NO_COLOR` is set. Also set by the config key `color`; the default is `auto` [possible values: auto, always, never]
       --format <FORMAT>  Output format for diagnostics [default: human] [possible values: human, json]
-      --from <FROM>      Also list what a run that starts at this stage (title or number) asks for
+      --from [<STAGE>]   Also list what a run that starts at this stage (title or number) asks for. With no stage, pick one from a list
   -h, --help             Print help

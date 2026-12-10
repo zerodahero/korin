@@ -1,0 +1,27 @@
+<pre class="k-term"><code>? Start at which stage? 1 <span class="k-green">"Build"</span>
+<span class="k-border">╭─</span> <span class="k-blue k-bold">korin</span> <span class="k-border">─</span> <span class="k-bold">Ship a build</span> <span class="k-border">─</span> <span class="k-cyan">~/project</span> <span class="k-border">─</span> <span class="k-fg-dim">3 stages</span>
+<span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run pick.korin --from
+
+<span class="k-border">━━</span> <span class="k-fg-dim">1/3</span> <span class="k-bold">Build</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+<span class="k-green k-bold">$</span> <span class="k-bold">echo</span> build-42
+  build-42
+    <span class="k-border">→</span> <span class="k-teal">build</span> <span class="k-border">=</span> <span class="k-cyan">build-42</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 1 command · 0s</span>
+
+<span class="k-border">━━</span> <span class="k-fg-dim">2/3</span> <span class="k-bold">Test</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+<span class="k-green k-bold">$</span> <span class="k-bold">echo</span> <span class="k-green">'testing</span> <span class="k-cyan">build-42</span><span class="k-green">'</span>
+  testing build-42
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 2 done · 1 command · 0s</span>
+
+<span class="k-border">━━</span> <span class="k-fg-dim">3/3</span> <span class="k-bold">Publish</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+<span class="k-green k-bold">$</span> <span class="k-bold">echo</span> <span class="k-green">'publishing</span> <span class="k-cyan">build-42</span><span class="k-green">'</span>
+  publishing build-42
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 3 done · 1 command · 0s</span>
+
+<span class="k-comment">── done · 1s · exit 0 ──────────────────────────────────────────────────────────</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">1/3 Build</span>  <span class="k-comment">1s</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">2/3 Test</span>  <span class="k-comment">1s</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">3/3 Publish</span>  <span class="k-comment">1s</span>
+
+<span class="k-green k-bold">✓</span> <span class="k-bold">Ship a build completed</span>
+  <span class="k-fg-dim">journal: ./.korin/runs/20260115T100000Z-ship-a-build</span></code></pre>

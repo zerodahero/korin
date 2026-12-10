@@ -2230,6 +2230,51 @@ fn a_revived_stage_runs_its_ask_as_usual() {
 }
 
 #[test]
+fn a_bare_from_picks_the_stage_and_shows_what_it_may_ask_for() {
+    let dir = skip_setup(SKIP_WIZARD);
+    // The wizard sits in the stage's place: there is no file of its own.
+    let mut s = start(dir.path(), &["run", "--from", "w.korin"]);
+    s.wait_for("Start at which stage?");
+    s.wait_for("asks for nothing from earlier stages");
+    key(&mut s, "j");
+    key(&mut s, "\x1b[B");
+    s.wait_for("may ask for: id");
+    key(&mut s, "\r");
+    s.wait_for("Start at which stage? 3 \"use\"");
+    s.wait_for("Skipping the stages before the run also skips:");
+    s.send("\x03");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+}
+
+#[test]
+fn quitting_the_picker_starts_nothing() {
+    let dir = skip_setup(&format!("preflight\n  read mark preflight\n{SKIP_WIZARD}"));
+    let mut s = start(dir.path(), &["run", "w.korin", "--from"]);
+    s.wait_for("Start at which stage?");
+    key(&mut s, "q");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+    assert!(s.text().contains("no stage picked"), "{}", s.text());
+    assert!(!dir.path().join("marked-preflight").exists());
+    assert!(!dir.path().join(".korin").exists());
+}
+
+#[test]
+fn the_picker_leaves_out_values_the_command_line_gives() {
+    let dir = skip_setup(SKIP_WIZARD);
+    let mut s = start(
+        dir.path(),
+        &["run", "w.korin", "--from", "--set", "id=old-3"],
+    );
+    s.wait_for("Start at which stage?");
+    key(&mut s, "k");
+    key(&mut s, "k");
+    s.wait_for("❯ 3  use");
+    assert!(!s.text().contains("may ask for"), "{}", s.text());
+    s.send("\x03");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+}
+
+#[test]
 fn from_in_a_terminal_asks_for_values_after_the_preflight() {
     let dir = skip_setup(&format!("preflight\n  read mark preflight\n{SKIP_WIZARD}"));
     let mut s = start(dir.path(), &["run", "w.korin", "--from", "use"]);

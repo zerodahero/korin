@@ -204,6 +204,36 @@ fn scan(dir: &Path, needle: &str, hits: &mut Vec<String>) {
 // ---- unattended ----
 
 #[test]
+fn a_bare_from_needs_a_terminal() {
+    let env = Env::new();
+    env.wizard("stage \"a\"\n  read true\nstage \"b\"\n  read true\n");
+    let out = env.run(&["run", "w.korin", "--from"]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text.contains("--from needs a stage without a terminal"),
+        "{}",
+        out.text
+    );
+    assert!(!env.path(".korin").exists());
+    // A check in the human format needs one too, and JSON never picks.
+    let out = env.run(&["check", "w.korin", "--from"]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(
+        out.text.contains("--from needs a stage without a terminal"),
+        "{}",
+        out.text
+    );
+    let out = env.run(&["check", "w.korin", "--from", "--format", "json"]);
+    assert_eq!(out.code, 2, "{}", out.text);
+    // No file, and no .korin file in the stage's place.
+    let out = env.run(&["run", "--from", "b"]);
+    assert_eq!(out.code, 2, "{}", out.text);
+    assert!(out.text.contains("missing wizard file"), "{}", out.text);
+    let out = env.run(&["run", "w.korin", "--from="]);
+    assert_eq!(out.code, 2, "{}", out.text);
+}
+
+#[test]
 fn refuses_without_terminal_before_any_command() {
     let env = Env::new();
     env.aws("sts get-caller-identity", None, "{}", "", 0);

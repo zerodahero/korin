@@ -464,6 +464,15 @@ step (`R`). Only a stage with a `retry` line offers it. Code: `ir::Stage::retry`
 - UI label: retry
 - Avoid: rerun, resume (resume is `--from`)
 
+### Stage picker
+
+The list a bare `--from` shows, to choose the stage a run starts at. It shows what the
+highlighted start may ask for, less the values the command line gives. Code:
+`run::picker`.
+
+- UI label: `? Start at which stage?`
+- Avoid: menu, chooser
+
 ### Exit tag
 
 The `· exit 22` that ends a command's block in the run log, in the color of how the command
