@@ -592,6 +592,9 @@ struct Runner<'p> {
     /// bytes and their hash. Previews show these bytes, and a script whose file no longer
     /// matches its pin does not run.
     pins: HashMap<PathBuf, Pin>,
+    /// The width of each part of the program's step ids, so ids line up in every preview
+    /// and in the pane.
+    id_columns: render::IdColumns,
     /// Set while a preview draws, so only previews show scripts.
     previewing: Cell<bool>,
     /// The scripts `o` can open at the prompt showing now.
@@ -758,6 +761,7 @@ impl<'p> Runner<'p> {
             hand_set: false,
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
+            id_columns: render::id_columns(p),
             previewing: Cell::new(false),
             prompt_scripts: RefCell::new(Vec::new()),
             skipped: start.skipped,
@@ -1034,7 +1038,7 @@ impl<'p> Runner<'p> {
         let rows: Vec<(String, Option<String>)> =
             cut.split('\n').map(str::to_string).zip(ids).collect();
         let shown = match budget {
-            Some(_) => render::with_ids(&rows, width),
+            Some(_) => render::with_ids(&rows, width, &self.id_columns),
             None => rows.into_iter().map(|(text, _)| text).collect(),
         };
         self.opts.theme.lines(&shown.join("\n"))
@@ -1063,7 +1067,7 @@ impl<'p> Runner<'p> {
         for step in steps {
             render::step_lines(self.p, step, 1, self, None, &mut one);
         }
-        let budget = render::id_budget(&one, width);
+        let budget = render::id_budget(&self.id_columns, &one, width);
         let mut broken = Vec::new();
         for step in steps {
             render::step_lines(
@@ -1438,7 +1442,7 @@ impl<'p> Runner<'p> {
             let at = lines.iter().position(|l| l.id.as_deref() == Some(current));
             let compact = self.view.get() == View::Compact;
             // The ids take a column at the right edge; the steps' text gets what is left.
-            let budget = render::id_budget(&lines, width);
+            let budget = render::id_budget(&self.id_columns, &lines, width);
             let text_width = budget.unwrap_or(width);
             for (index, line) in lines.iter().enumerate() {
                 let text = if compact {
@@ -1460,10 +1464,11 @@ impl<'p> Runner<'p> {
                 };
                 let mut row = theme.pane_step(mark, &text);
                 if let (Some(_), Some(id)) = (budget, &line.id) {
+                    let id = self.id_columns.pad(id);
                     let gap = width.saturating_sub(screen::display_width(&row) + id.len());
                     if gap >= 2 {
                         row.push_str(&" ".repeat(gap));
-                        row.push_str(&theme.faint(id));
+                        row.push_str(&theme.faint(&id));
                     }
                 }
                 plan.steps.push(row);

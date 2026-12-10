@@ -613,6 +613,25 @@ fn the_pane_marks_a_mutating_step_and_drops_the_kind() {
 }
 
 #[test]
+fn the_pane_lays_out_ids_in_the_programs_columns() {
+    // Stage 10 makes the first part two columns wide, so the pane pads stage 1's `1.1`.
+    let mut wizard = String::from("stage \"a\"\n  mutate slow\n");
+    for n in 2..=10 {
+        writeln!(wizard, "stage \"s{n}\"\n  read echo {n}").unwrap();
+    }
+    let dir = setup(&wizard, &[("slow", "echo started; sleep 1; echo finished")]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    let before = s.raw().len();
+    s.answer("y");
+    s.wait_for("started");
+    let text = strip_ansi(&s.raw()[before..]);
+    assert!(text.contains("   1.1\r\n"), "{text:?}");
+    s.send("\x03");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+}
+
+#[test]
 fn live_view_erases_the_preview_and_draws_the_plan_pane() {
     let dir = setup(
         "stage \"a\"\n  read slow\n  note \"still-to-come\"\n",
