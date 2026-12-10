@@ -4066,8 +4066,8 @@ impl<'p> Runner<'p> {
             format!("{}{tail}", status_note.join(" · "))
         });
 
-        // Store values and log captures, all on one `→` line.
-        let mut captured: Vec<String> = Vec::new();
+        // Store values and log captures, one line each, the first marked `→`.
+        let mut captured: Vec<(String, String)> = Vec::new();
         let mut failures = Vec::new();
         for (capture, result, file) in &results {
             let name = self.p.sym(capture.sym).name.clone();
@@ -4080,7 +4080,7 @@ impl<'p> Runner<'p> {
                         } else {
                             self.capture_shown(data)
                         };
-                        captured.push(format!("{name} = {shown}"));
+                        captured.push((name.clone(), shown));
                     } else {
                         self.journal.event(
                             "capture",
@@ -4100,7 +4100,7 @@ impl<'p> Runner<'p> {
                     );
                 }
                 Extract::Absent => {
-                    captured.push(format!("{name} = (absent)"));
+                    captured.push((name.clone(), "(absent)".to_string()));
                     self.journal.event(
                         "capture",
                         json!({"invocation_id": invocation, "name": name, "absent": true}),
@@ -4112,7 +4112,7 @@ impl<'p> Runner<'p> {
             }
         }
         if !captured.is_empty() {
-            self.note_line(&format!("  → {}", captured.join("  ·  ")));
+            self.note_line(&captured_lines(&captured));
         }
         if let Some(status) = status_note {
             self.note(&status);
@@ -5899,6 +5899,26 @@ fn home_relative(path: &Path) -> String {
     }
 }
 
+/// A step's captured values, one `name = value` line each with the `=` signs lined up. The
+/// first line is marked `→`; the rest indent to its names.
+fn captured_lines(captured: &[(String, String)]) -> String {
+    use unicode_width::UnicodeWidthStr as _;
+    let widest = captured
+        .iter()
+        .map(|(name, _)| name.width())
+        .max()
+        .unwrap_or(0);
+    captured
+        .iter()
+        .enumerate()
+        .map(|(index, (name, shown))| {
+            let lead = if index == 0 { "  → " } else { "    " };
+            let pad = " ".repeat(widest - name.width());
+            format!("{lead}{name}{pad} = {shown}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 #[cfg(test)]
 mod tests {
     use super::*;

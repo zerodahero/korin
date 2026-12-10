@@ -266,6 +266,8 @@ impl Theme {
         }
         let mut out = String::with_capacity(text.len() * 2);
         let mut continues = false;
+        // After a `→` line of captures, the indent of the lines that hold more of them.
+        let mut captures: Option<String> = None;
         for (i, line) in text.split('\n').enumerate() {
             if i > 0 {
                 out.push('\n');
@@ -273,10 +275,23 @@ impl Theme {
             // A step's id sits at the row's right edge, after padding: the row is colored
             // without them, and the id is dim.
             let (line, tail) = split_id(line);
-            let command = if continues {
+            let more = captures.as_deref().and_then(|indent| {
+                let rest = line.strip_prefix(indent)?;
+                (!rest.starts_with(' ') && rest.contains(" = ")).then_some((indent, rest))
+            });
+            let command = if let Some((indent, rest)) = more {
+                out.push_str(indent);
+                self.captured(rest, &mut out);
+                false
+            } else if continues {
                 self.continuation(line, &mut out)
             } else {
                 self.line(line, &mut out)
+            };
+            captures = match patterns().captured.captures(line) {
+                Some(c) if !continues => Some(format!("{}  ", &c[1])),
+                _ if more.is_some() => captures,
+                _ => None,
             };
             if let Some((gap, id)) = tail {
                 out.push_str(gap);
@@ -721,8 +736,9 @@ impl Theme {
         self.paint(Role::Frame, " ━━", out);
     }
 
-    /// Captured values: `name = value` pairs, apart by `  ·  `, with a dim tail such as
-    /// `(asked)`.
+    /// Captured values: a `name = value` pair, or several apart by `  ·  `, with a dim tail
+    /// such as `(asked)`. The padding before ` = ` that lines up a step's captures stays with
+    /// the name.
     fn captured(self, text: &str, out: &mut String) {
         let (pairs, tail) = match text.rsplit_once("  (") {
             Some((pairs, tail)) if tail.ends_with(')') => (pairs, Some(tail)),
@@ -1095,6 +1111,7 @@ mod tests {
             "━━ 2/4 Snapshot the cluster ━━━━━━━━━━ approved ━━",
             "━━ preflight · Look around ━━━━━━━━ skipped: reads `id` ━━",
             "    → ready = 3  ·  wanted = \u{e000}3\u{e001}  (asked)",
+            "    → title  = Keep the cart\n      author = grace\n      files  = (absent)",
             "  ↻ try 2 · 1s  n = 2",
             "  $ echo \"${TOKEN}\" \\\n      --flag",
         ];
@@ -1102,6 +1119,21 @@ mod tests {
             assert_eq!(strip_ansi(&TRUE.lines(line)), strip_marks(line), "{line}");
             assert_eq!(Theme::PLAIN.lines(line), strip_marks(line), "{line}");
         }
+    }
+
+    #[test]
+    fn each_capture_line_paints_its_name_and_value() {
+        let shown = TRUE.lines("    → title  = Keep\n      author = grace\n      plain text = no");
+        let label = "\x1b[38;2;8;189;186m";
+        for name in ["title ", "author"] {
+            assert!(
+                shown.contains(&format!("{label}{name}\x1b[0m")),
+                "{shown:?}"
+            );
+        }
+        // A line indented further is not one of the captures.
+        let shown = TRUE.lines("    → title = Keep\n        deeper = x");
+        assert!(!shown.contains(&format!("{label}deeper")), "{shown:?}");
     }
 
     #[test]
