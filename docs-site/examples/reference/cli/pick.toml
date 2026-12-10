@@ -1,0 +1,4 @@
+# Pick a stage, look at what starting there may ask for, then start at the first.
+args = ["--from"]
+answers = ["j", "k", "", "y", "y", "y"]
+snapshots = [2]

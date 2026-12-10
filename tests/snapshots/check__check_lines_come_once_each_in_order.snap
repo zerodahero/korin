@@ -1,0 +1,9 @@
+---
+source: tests/check.rs
+assertion_line: 786
+expression: "wizard(concat!(\"stage \\\"a\\\"\\n\", \"  check \\\"title only\\\"\\n\",\n\"  check \\\"all three\\\"\\n\", \"    action \\\"do\\\"\\n\", \"    look \\\"see\\\"\\n\",\n\"    criteria \\\"pass when\\\"\\n\", \"  check \\\"out of order\\\"\\n\",\n\"    look \\\"see\\\"\\n\", \"    action \\\"do\\\"\\n\", \"  check \\\"twice\\\"\\n\",\n\"    look \\\"see\\\"\\n\", \"    look \\\"again\\\"\\n\", \"  check \\\"a step under it\\\"\\n\",\n\"    read true\\n\", \"  look \\\"alone\\\"\\n\",))"
+---
+error main.korin:11:5: syntax: `action` comes before `look`
+error main.korin:14:5: syntax: the check already has `look`
+error main.korin:16:5: syntax: a `check` holds only `action`, `look` and `criteria` lines
+error main.korin:17:3: misplaced: `look` belongs indented under a `check`

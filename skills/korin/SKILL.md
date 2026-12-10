@@ -64,6 +64,9 @@ safe to approve and safe to run again:
   name only values from earlier stages.
 - **`confirm` only after a read found something to check**, partway through a stage. Never
   open a stage with `confirm`: its gate has just asked, and `korin check` warns.
+- **A manual test plan is checks after a gated setup stage.** Seed data in stage 1, never
+  in the preflight, then one `check` per thing the person tests by hand, with `action`,
+  `look` and `criteria` lines. The report's Checks table holds the marks and notes.
 - **`record` each change**, with its values, so the run's report says what changed.
 - **Prefer `param` for inputs known at the start.** A run that starts with `--from` past an
   `ask` must be given its answer again.
@@ -91,3 +94,7 @@ Give the person:
 The person runs the wizard in their own terminal, where they can read and answer each gate.
 A run without a terminal needs `unattended allowed` in the wizard and `--yes` on the command
 line; use that only when the person asks for an unattended run, such as a CI job.
+
+The person may later run `korin trust <file>` so a routine wizard opens its own gates; a
+change to the wizard, its scripts, or an executable it runs by path ends that. Never run `korin trust` yourself. Add
+`trust never` to a wizard whose changes are hard to undo, such as a rollback.

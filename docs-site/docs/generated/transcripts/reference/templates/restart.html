@@ -15,7 +15,9 @@
       "conditions": [{"type": "Progressing", "reason": "NewReplicaSetAvailable"}]
     }
   }
-    <span class="k-border">→</span> <span class="k-teal">web.image</span> <span class="k-border">=</span> <span class="k-cyan">registry.example.com/web:2.3.1</span>  <span class="k-border">·</span>  <span class="k-teal">web.ready</span> <span class="k-border">=</span> <span class="k-cyan">3</span>  <span class="k-border">·</span>  <span class="k-teal">web.wanted</span> <span class="k-border">=</span> <span class="k-cyan">3</span>
+    <span class="k-border">→</span> <span class="k-teal">web.image</span>  <span class="k-border">=</span> <span class="k-cyan">registry.example.com/web:2.3.1</span>
+      <span class="k-teal">web.ready</span>  <span class="k-border">=</span> <span class="k-cyan">3</span>
+      <span class="k-teal">web.wanted</span> <span class="k-border">=</span> <span class="k-cyan">3</span>
 <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> get deployment api <span class="k-blue">-n</span> <span class="k-cyan">shop</span> <span class="k-blue">-o</span> json
   {
     "metadata": {"name": "api", "namespace": "shop"},
@@ -29,7 +31,9 @@
       "conditions": [{"type": "Progressing", "reason": "NewReplicaSetAvailable"}]
     }
   }
-    <span class="k-border">→</span> <span class="k-teal">api.image</span> <span class="k-border">=</span> <span class="k-cyan">registry.example.com/api:2.3.1</span>  <span class="k-border">·</span>  <span class="k-teal">api.ready</span> <span class="k-border">=</span> <span class="k-cyan">2</span>  <span class="k-border">·</span>  <span class="k-teal">api.wanted</span> <span class="k-border">=</span> <span class="k-cyan">2</span>
+    <span class="k-border">→</span> <span class="k-teal">api.image</span>  <span class="k-border">=</span> <span class="k-cyan">registry.example.com/api:2.3.1</span>
+      <span class="k-teal">api.ready</span>  <span class="k-border">=</span> <span class="k-cyan">2</span>
+      <span class="k-teal">api.wanted</span> <span class="k-border">=</span> <span class="k-cyan">2</span>
   <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 2 commands · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">2/2</span> <span class="k-bold">Restart</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>

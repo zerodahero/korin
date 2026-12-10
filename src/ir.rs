@@ -135,6 +135,8 @@ pub struct Step {
 pub enum StepKind {
     Command(Command),
     Confirm(Interpolated),
+    /// A manual check, marked by the operator.
+    Check(Check),
     Ask {
         sym: Sym,
         secret: bool,
@@ -172,7 +174,16 @@ pub enum StepKind {
     },
 }
 
+/// A `check` step's text, each part shown to the operator before they mark it.
 #[derive(Debug, Clone)]
+pub struct Check {
+    pub title: Interpolated,
+    pub action: Option<Interpolated>,
+    pub look: Option<Interpolated>,
+    pub criteria: Option<Interpolated>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Exe {
     /// Looked up on `PATH` before stage 1.
     Name(String),
@@ -308,6 +319,11 @@ pub struct Program {
     pub gates: GateMode,
     pub mode: Mode,
     pub unattended: bool,
+    /// The header's `trust never` line.
+    pub trust_never: bool,
+    /// Every source the wizard compiled from, as read: the wizard itself, then each module it
+    /// imports, used or not, keyed as the compiler keys them (`builtin:<name>` for the stdlib).
+    pub sources: Vec<(String, Arc<SourceFile>)>,
     pub params: Vec<Param>,
     /// The read-only block before stage 1, numbered 0.
     pub preflight: Option<Stage>,
@@ -357,6 +373,39 @@ impl Program {
     /// The preflight, if any, then every stage, in run order.
     pub fn all_stages(&self) -> impl Iterator<Item = &Stage> {
         self.preflight.iter().chain(&self.stages)
+    }
+
+    /// The executables trust hashes, each once: every `script` step's, and every other
+    /// command's that names its executable by path. An executable found by name on `PATH`, such as
+    /// `kubectl`, is left out.
+    pub fn trusted_executables(&self) -> Vec<&Exe> {
+        fn walk<'a>(steps: &'a [Step], out: &mut Vec<&'a Exe>) {
+            for step in steps {
+                match &step.kind {
+                    StepKind::Command(c)
+                        if matches!(c.exe, Exe::Path(_))
+                            || matches!(
+                                c.kind,
+                                CommandKind::ScriptRead | CommandKind::ScriptMutate
+                            ) =>
+                    {
+                        if !out.contains(&&c.exe) {
+                            out.push(&c.exe);
+                        }
+                    }
+                    StepKind::When { body, .. }
+                    | StepKind::Each { body, .. }
+                    | StepKind::Poll { body, .. }
+                    | StepKind::Call { body, .. } => walk(body, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out: Vec<&Exe> = Vec::new();
+        for stage in self.all_stages() {
+            walk(&stage.steps, &mut out);
+        }
+        out
     }
 
     /// Every executable the program may run.

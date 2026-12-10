@@ -1,0 +1,28 @@
+<pre class="k-term"><code><span class="k-border">╭─</span> <span class="k-blue k-bold">korin</span> <span class="k-border">─</span> <span class="k-bold">Test the apply flow</span> <span class="k-border">─</span> <span class="k-cyan">~/project</span> <span class="k-border">─</span> <span class="k-fg-dim">3 stages</span>
+<span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run plan.korin
+
+<span class="k-border">━━</span> <span class="k-fg-dim">1/3</span> <span class="k-bold">Seed a job</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+<span class="k-green k-bold">$</span> <span class="k-bold">echo</span> job-42
+  job-42
+    <span class="k-border">→</span> <span class="k-teal">job</span> <span class="k-border">=</span> <span class="k-cyan">job-42</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 1 command · 0s</span>
+
+<span class="k-border">━━</span> <span class="k-fg-dim">2/3</span> <span class="k-bold">Apply as a candidate</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
+  <span class="k-green k-bold">✓</span> <span class="k-bold">check 2.1 pass: The job shows in search</span>
+  <span class="k-red k-bold">✗</span> <span class="k-bold">check 2.2 fail: Questions show on apply — the required question can be left empty</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 2 done · 0s</span>
+
+<span class="k-border">━━</span> <span class="k-fg-dim">3/3</span> <span class="k-bold">Review as the employer</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
+  <span class="k-green k-bold">✓</span> <span class="k-bold">check 3.1 pass: The application arrives</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 3 done · 0s</span>
+
+<span class="k-comment">── checks failed · 1s · exit 3 ─────────────────────────────────────────────────</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">1/3 Seed a job</span>  <span class="k-comment">1s</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">2/3 Apply as a candidate</span>  <span class="k-comment">1s</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">3/3 Review as the employer</span>  <span class="k-comment">1s</span>
+
+checks: 2 pass · 1 fail
+
+<span class="k-red k-bold">✗</span> <span class="k-bold">Test the apply flow completed, with failed checks</span>
+  <span class="k-fg-dim">journal: ./.korin/runs/20260115T100000Z-test-the-apply-flow</span>
+  report: ./.korin/runs/20260115T100000Z-test-the-apply-flow/report.md</code></pre>

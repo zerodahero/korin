@@ -270,7 +270,7 @@ lower sources it won over. Never its value. A failed `assert` shows each one, an
 The program a command runs, resolved once before stage 1.
 
 - UI label: executable
-- Avoid: Executable (as a code type)
+- Avoid: Executable (as a code type), program and tool (for a file a step runs; Program names the compiled wizard)
 
 ### Say step
 
@@ -463,6 +463,107 @@ step (`R`). Only a stage with a `retry` line offers it. Code: `ir::Stage::retry`
 
 - UI label: retry
 - Avoid: rerun, resume (resume is `--from`)
+
+### Check
+
+A step that asks the operator to test something by hand and mark it. It holds a title and
+optional `action`, `look` and `criteria` lines. Code: `ir::Check`, `StepKind::Check`.
+
+- UI label: `? Check <id>: <title>`
+- Avoid: test step, QA step, assertion (an `assert` is checked by korin, a check by a person)
+
+### Check outcome
+
+The mark an operator gives a check: pass, fail or skip. A check without one at the end of a
+run is not reached. Each occurrence of a check, such as one per `each` item, has its own.
+Code: `run::checks::Outcome`, `run::checks::Mark`; a run's marks are `run::checks::Marks`.
+
+- UI label: pass, fail, skip, not reached
+- Avoid: result, status, verdict
+
+### Checks list
+
+The list `b` opens at a check or at the end of a run, to mark an earlier check again or edit
+its note. Commands never run again from it. Code: `Runner::checks_list`.
+
+- UI label: `checks:`
+- Avoid: history, review screen
+
+### Check occurrence
+
+One showing of a check: its step id plus the index of each `each` around it, such as
+`2.3[1]`. Marks, the checks list and the report's Checks table key on it. Code:
+`run::checks::occurrence`, `Mark::key`.
+
+- UI label: Check (the report's column)
+
+### Check note
+
+The free text an operator adds to a check's mark, with `n` before the mark or after `x`.
+Code: `Mark::note`, `Key::Note`.
+
+- UI label: note
+
+### Marks
+
+Every check mark of one run, in the order the checks were shown. A retry supersedes the
+marks it replays. Code: `run::checks::Marks`.
+
+- UI label: none
+- Avoid: Book
+
+### Trust
+
+A user's choice, made with `korin trust`, to let a wizard open its own gates and pauses in a
+terminal while it, its scripts and the executables it runs by path stay as they were. Not
+`--yes`, which needs no terminal and approves for one run. Code: `trust::State`.
+
+- UI label: trusted
+- Avoid: allowlist, auto-approve, whitelist
+
+### Manifest
+
+Every source a wizard compiled from, every script it runs, and every executable it runs by
+path, each with its hash. Trust records the manifest's digest. Code: `trust::Manifest`.
+
+- UI label: none
+- Avoid: lockfile
+
+### Trust store
+
+The file in the user's state directory that records each trusted wizard's path and manifest
+digest. Code: `trust::read`, `trust::state_dir`.
+
+- UI label: trust store
+
+### Stale
+
+A trust store entry whose wizard, scripts or executables changed since `korin trust`, or
+that no longer compiles. It no longer trusts the wizard. Its opposite is current.
+
+- UI label: stale
+
+### `trust never`
+
+A header line that keeps a wizard out of trust: `korin trust` refuses it, and every run gates.
+Code: `Header::trust_never`, `Program::trust_never`.
+
+- UI label: `trust never`
+
+### Test plan
+
+A wizard made mostly of checks: a seed stage, then the steps a person tests by hand.
+
+- UI label: test plan
+
+### Stage picker
+
+The list a bare `--from` shows, to choose the stage a run starts at. It shows what the
+highlighted start may ask for, less the values the command line gives. Code:
+`run::picker`.
+
+- UI label: `? Start at which stage?`
+- Avoid: menu, chooser
 
 ### Exit tag
 

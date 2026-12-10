@@ -1,0 +1,15 @@
+korin 1
+title "Try the apply form"
+
+stage "Seed a job"
+  mutate echo "job-42"
+    capture job = text
+
+stage "Test the form"
+  check "Questions show on apply"
+    action "Open {job} as the seeded user, then click Apply."
+    look "Three questions under the resume upload."
+    criteria "The required question blocks Submit until it has an answer."
+  check "Submit sends the form"
+    action "Answer every question, then click Submit."
+    look "A confirmation banner."

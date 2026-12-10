@@ -1,0 +1,3 @@
+# Trusted before the run, so its gate opens by itself; the confirm still asks.
+setup = '"$KORIN" trust trusted.korin > /dev/null'
+answers = ["y"]

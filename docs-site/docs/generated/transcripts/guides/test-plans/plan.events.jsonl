@@ -1,0 +1,18 @@
+{"from":1,"kind":"run_start","title":"Test the apply flow","ts":"2026-01-15T10:00:00.000000Z","wizard":"plan.korin"}
+{"kind":"stage_start","mutating":true,"stage":1,"title":"Seed a job","ts":"2026-01-15T10:00:00.000000Z"}
+{"approved":true,"kind":"gate","stage":1,"ts":"2026-01-15T10:00:00.000000Z"}
+{"argv":"echo job-42","command_kind":"mutate","exe":"/usr/bin/echo","invocation_id":"0001-s1.1","kind":"command_start","step":"1.1","ts":"2026-01-15T10:00:00.000000Z"}
+{"invocation_id":"0001-s1.1","kind":"command_end","published":true,"status":{"exit":0},"stderr_bytes":0,"stdout_bytes":7,"ts":"2026-01-15T10:00:00.000000Z"}
+{"invocation_id":"0001-s1.1","kind":"capture","name":"job","ts":"2026-01-15T10:00:00.000000Z","value":"job-42"}
+{"kind":"stage_start","mutating":false,"stage":2,"title":"Apply as a candidate","ts":"2026-01-15T10:00:00.000000Z"}
+{"kind":"pause","stage":2,"ts":"2026-01-15T10:00:00.000000Z"}
+{"check":"2.1","kind":"check_shown","step":"2.1","title":"The job shows in search","ts":"2026-01-15T10:00:00.000000Z"}
+{"check":"2.1","kind":"check","note":"","outcome":"pass","step":"2.1","title":"The job shows in search","ts":"2026-01-15T10:00:00.000000Z"}
+{"check":"2.2","kind":"check_shown","step":"2.2","title":"Questions show on apply","ts":"2026-01-15T10:00:00.000000Z"}
+{"check":"2.2","kind":"check","note":"the required question can be left empty","outcome":"fail","step":"2.2","title":"Questions show on apply","ts":"2026-01-15T10:00:00.000000Z"}
+{"kind":"stage_start","mutating":false,"stage":3,"title":"Review as the employer","ts":"2026-01-15T10:00:00.000000Z"}
+{"kind":"pause","stage":3,"ts":"2026-01-15T10:00:00.000000Z"}
+{"check":"3.1","kind":"check_shown","step":"3.1","title":"The application arrives","ts":"2026-01-15T10:00:00.000000Z"}
+{"check":"3.1","kind":"check","note":"","outcome":"pass","step":"3.1","title":"The application arrives","ts":"2026-01-15T10:00:00.000000Z"}
+{"kind":"checks","summary":"checks: 2 pass · 1 fail","ts":"2026-01-15T10:00:00.000000Z"}
+{"ending":"checks_failed","kind":"run_end","ts":"2026-01-15T10:00:00.000000Z"}

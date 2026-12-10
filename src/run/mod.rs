@@ -4,9 +4,11 @@
 //! approved by the human before any of its commands run.
 
 pub mod capture;
+pub mod checks;
 pub mod journal;
 mod log;
 mod pane;
+pub mod picker;
 pub mod process;
 pub use log::Tone;
 pub use pane::Mark;
@@ -155,6 +157,9 @@ pub struct Options {
     pub theme: Theme,
     /// The command line, shown in the run's intro.
     pub invocation: String,
+    /// Whether `korin trust` covers the wizard as it is now. A run uses it only with a
+    /// terminal.
+    pub trust: crate::trust::State,
 }
 
 /// How a run ended. The exit code follows from it.
@@ -165,6 +170,8 @@ pub enum Ending {
     Cancelled,
     /// The operator skipped a `skip ends` stage: the run stopped early, by choice.
     Ended,
+    /// The run completed or ended, and a `check` failed.
+    ChecksFailed,
 }
 
 impl Ending {
@@ -172,6 +179,7 @@ impl Ending {
         match self {
             Ending::Completed | Ending::Ended => 0,
             Ending::Failed => 1,
+            Ending::ChecksFailed => 3,
             Ending::Cancelled => 130,
         }
     }
@@ -338,6 +346,13 @@ enum Key {
     /// Scroll a prompt's content that is taller than the terminal, then ask again.
     Up,
     Down,
+    /// At a check: `p` pass, `x` fail, `-` skip, `n` write a note first.
+    Pass,
+    Fail,
+    SkipCheck,
+    Note,
+    /// `b`: open the checks list to mark an earlier check again.
+    Checks,
 }
 
 impl Key {
@@ -346,7 +361,7 @@ impl Key {
         match self {
             Key::Yes => "y",
             Key::YesReads => "Y",
-            Key::No => "n",
+            Key::No | Key::Note => "n",
             Key::Continue => "",
             Key::ToggleView => "f",
             Key::ToggleLegend => "l",
@@ -355,6 +370,10 @@ impl Key {
             Key::Open => "o",
             Key::Up => "↑",
             Key::Down => "↓",
+            Key::Pass => "p",
+            Key::Fail => "x",
+            Key::SkipCheck => "-",
+            Key::Checks => "b",
         }
     }
 }
@@ -379,6 +398,10 @@ struct Keys {
     scroll: bool,
     /// `Y`: answer yes, and stop asking at read-only stages for the rest of the run.
     reads: bool,
+    /// `p`, `x`, `-` and `n`: the answers to a check.
+    check: bool,
+    /// `b`: open the checks list. Offered once a check holds a mark.
+    checks: bool,
 }
 
 impl Keys {
@@ -388,11 +411,18 @@ impl Keys {
         if matches!(style, Style::Question(_)) {
             parts.push("y/N".to_string());
         }
+        if self.check {
+            parts.push("p pass · x fail · - skip · n note".to_string());
+        }
+        if self.checks {
+            parts.push("b checks".to_string());
+        }
         if self.reads {
             parts.push("Y all reads".to_string());
         }
         if self.skip {
-            parts.push("s skip".to_string());
+            // At a check, `-` skips the check, so `s` names what it skips.
+            parts.push(if self.check { "s skip stage" } else { "s skip" }.to_string());
         }
         if self.values {
             parts.push("v values".to_string());
@@ -424,6 +454,11 @@ impl Keys {
             [b'v' | b'V', ..] if self.values => Some(Key::Values),
             [b's' | b'S', ..] if self.skip => Some(Key::Skip),
             [b'o' | b'O', ..] if self.open => Some(Key::Open),
+            [b'p' | b'P', ..] if self.check => Some(Key::Pass),
+            [b'x' | b'X', ..] if self.check => Some(Key::Fail),
+            [b'-', ..] if self.check => Some(Key::SkipCheck),
+            [b'n' | b'N', ..] if self.check => Some(Key::Note),
+            [b'b' | b'B', ..] if self.checks => Some(Key::Checks),
             [0x1b, b'[' | b'O', b'A', ..] | [b'k' | b'K', ..] if self.scroll => Some(Key::Up),
             [0x1b, b'[' | b'O', b'B', ..] | [b'j' | b'J', ..] if self.scroll => Some(Key::Down),
             _ => None,
@@ -438,6 +473,11 @@ impl Keys {
             "v" | "V" if self.values => Some(Key::Values),
             "s" | "S" if self.skip => Some(Key::Skip),
             "o" | "O" if self.open => Some(Key::Open),
+            "p" | "P" if self.check => Some(Key::Pass),
+            "x" | "X" if self.check => Some(Key::Fail),
+            "-" if self.check => Some(Key::SkipCheck),
+            "n" | "N" if self.check => Some(Key::Note),
+            "b" | "B" if self.checks => Some(Key::Checks),
             "k" | "K" if self.scroll => Some(Key::Up),
             "j" | "J" if self.scroll => Some(Key::Down),
             _ => None,
@@ -451,6 +491,8 @@ enum Style<'a, 'p> {
     Question(&'a dyn Fn(&Runner<'p>) -> String),
     /// A pause, with the action that Enter takes, such as "continue".
     Pause(&'a str),
+    /// A check: only its own keys answer it.
+    Check(&'a dyn Fn(&Runner<'p>) -> String),
 }
 
 #[derive(Debug, Clone)]
@@ -592,6 +634,14 @@ struct Runner<'p> {
     /// bytes and their hash. Previews show these bytes, and a script whose file no longer
     /// matches its pin does not run.
     pins: HashMap<PathBuf, Pin>,
+    /// The manifest `korin trust` approved, when the run is trusted: its gates and pauses
+    /// open by themselves while each stage's scripts match it.
+    trusted: Option<crate::trust::Manifest>,
+    /// The marks the operator gave `check` steps.
+    checks: checks::Marks,
+    /// The width of each part of the program's step ids, so ids line up in every preview
+    /// and in the pane.
+    id_columns: render::IdColumns,
     /// Set while a preview draws, so only previews show scripts.
     previewing: Cell<bool>,
     /// The scripts `o` can open at the prompt showing now.
@@ -693,6 +743,10 @@ impl<'p> Runner<'p> {
             .map_err(|e| Stop::failed(format!("cannot create the run directory: {e}")))?;
         let signals = Signals::install()
             .map_err(|e| Stop::failed(format!("cannot install signal handlers: {e}")))?;
+        let trusted = match &opts.trust {
+            crate::trust::State::Trusted(manifest) if tty => Some(manifest.clone()),
+            _ => None,
+        };
         sweep_scratch();
         let scratch_root = std::env::temp_dir().join(format!(
             "korin-{}-{}",
@@ -758,6 +812,9 @@ impl<'p> Runner<'p> {
             hand_set: false,
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
+            trusted,
+            checks: checks::Marks::default(),
+            id_columns: render::id_columns(p),
             previewing: Cell::new(false),
             prompt_scripts: RefCell::new(Vec::new()),
             skipped: start.skipped,
@@ -786,7 +843,7 @@ impl<'p> Runner<'p> {
             for stage in &p.stages {
                 self.run_or_skip(stage)?;
             }
-            Ok(())
+            self.last_look_at_checks()
         });
         let _ = std::fs::remove_dir_all(&self.scratch_root);
         self.screen.borrow_mut().clear_all();
@@ -794,7 +851,22 @@ impl<'p> Runner<'p> {
             Ok(()) => Ending::Completed,
             Err(stop) => stop.ending,
         };
+        // A failed check turns a run that went to its end into one that exits 3. A failure
+        // or a cancel wins over it.
+        let checks_failed = self.checks.any_failed();
+        let ending = if checks_failed && matches!(ending, Ending::Completed | Ending::Ended) {
+            Ending::ChecksFailed
+        } else {
+            ending
+        };
+        if let Some(table) = self.checks.table(self.p) {
+            self.journal.report(&table);
+        }
         self.say_summary(ending, run_started.elapsed());
+        if let Some(summary) = self.checks.summary(self.p) {
+            self.say(&format!("\n{summary}"));
+            self.journal.event("checks", json!({"summary": summary}));
+        }
         if let Some((count, first)) = self.journal.failures() {
             self.say(&format!(
                 "\n⚠ the journal is incomplete: {count} write(s) failed, first: {first}"
@@ -802,28 +874,41 @@ impl<'p> Runner<'p> {
         }
         match result {
             Ok(()) => {
-                self.journal
-                    .event("run_end", json!({"ending": "completed"}));
-                self.journal.report("\n**Completed.**");
-                self.say(&format!("\n✓ {} completed", self.p.title));
-                self.say(&format!("  journal: {}", self.journal_shown()));
-                Ending::Completed
+                let (name, report, sign, said) = if checks_failed {
+                    (
+                        "checks_failed",
+                        "\n**Completed, with failed checks.**",
+                        "✗",
+                        "completed, with failed checks",
+                    )
+                } else {
+                    ("completed", "\n**Completed.**", "✓", "completed")
+                };
+                self.journal.event("run_end", json!({"ending": name}));
+                self.journal.report(report);
+                self.say(&format!("\n{sign} {} {said}", self.p.title));
+                self.say_journal(checks_failed);
+                ending
             }
             Err(stop) if stop.ending == Ending::Ended => {
-                self.journal.event(
-                    "run_end",
-                    json!({"ending": "ended", "message": stop.message}),
-                );
+                let name = if checks_failed {
+                    "checks_failed"
+                } else {
+                    "ended"
+                };
+                self.journal
+                    .event("run_end", json!({"ending": name, "message": stop.message}));
                 self.journal
                     .report(&format!("\n**Ended:** {}", stop.message));
                 self.screen.borrow_mut().clear_all();
+                let sign = if checks_failed { "✗" } else { "✓" };
                 self.say(&format!(
-                    "\n✓ {} ended: {}",
+                    "\n{sign} {} ended: {}",
                     self.p.title,
                     self.redactor.redact(&stop.message)
                 ));
-                self.say(&format!("  journal: {}", self.journal_shown()));
-                Ending::Ended
+                self.say_journal(checks_failed);
+                ending
             }
             Err(stop) => {
                 let ending = match stop.ending {
@@ -857,6 +942,45 @@ impl<'p> Runner<'p> {
         }
     }
 
+    /// The journal's path, and the report's when a check failed, since it holds the notes.
+    fn say_journal(&self, report: bool) {
+        self.say(&format!("  journal: {}", self.journal_shown()));
+        if report {
+            self.say(&format!("  report: {}/report.md", self.journal_shown()));
+        }
+    }
+
+    /// After the last stage, a run whose checks hold a mark waits once more, so a mark
+    /// given in haste can still be changed with `b`. Enter finishes.
+    fn last_look_at_checks(&mut self) -> Result<(), Stop> {
+        if !self.tty || !self.checks.any_marked() {
+            return Ok(());
+        }
+        self.screen.borrow_mut().clear_all();
+        self.screen.borrow_mut().mark();
+        self.pane_scroll.set(0);
+        let redraw = |r: &Self| {
+            let summary = r.checks.summary(r.p).unwrap_or_default();
+            r.show_prompt_pane(vec![format!("  {summary}")]);
+        };
+        redraw(self);
+        loop {
+            let keys = Keys {
+                checks: true,
+                ..Keys::default()
+            };
+            match self.ask(&Style::Pause("finish"), keys, &redraw)? {
+                Key::Checks => {
+                    self.in_dialog(Self::checks_list)?;
+                    self.redraw_prompt(&redraw);
+                }
+                _ => break,
+            }
+        }
+        self.close_gate();
+        Ok(())
+    }
+
     /// The plan pane's last state, kept in the run log as the run's summary: each stage with
     /// how it ended and the time it took. Printed only once a stage has started or been
     /// skipped.
@@ -870,6 +994,7 @@ impl<'p> Runner<'p> {
             Ending::Ended => "ended",
             Ending::Failed => "failed",
             Ending::Cancelled => "cancelled",
+            Ending::ChecksFailed => "checks failed",
         };
         let head = format!(
             "── {word} · {} · exit {} ",
@@ -1034,7 +1159,7 @@ impl<'p> Runner<'p> {
         let rows: Vec<(String, Option<String>)> =
             cut.split('\n').map(str::to_string).zip(ids).collect();
         let shown = match budget {
-            Some(_) => render::with_ids(&rows, width),
+            Some(_) => render::with_ids(&rows, width, &self.id_columns),
             None => rows.into_iter().map(|(text, _)| text).collect(),
         };
         self.opts.theme.lines(&shown.join("\n"))
@@ -1063,7 +1188,7 @@ impl<'p> Runner<'p> {
         for step in steps {
             render::step_lines(self.p, step, 1, self, None, &mut one);
         }
-        let budget = render::id_budget(&one, width);
+        let budget = render::id_budget(&self.id_columns, &one, width);
         let mut broken = Vec::new();
         for step in steps {
             render::step_lines(
@@ -1438,7 +1563,7 @@ impl<'p> Runner<'p> {
             let at = lines.iter().position(|l| l.id.as_deref() == Some(current));
             let compact = self.view.get() == View::Compact;
             // The ids take a column at the right edge; the steps' text gets what is left.
-            let budget = render::id_budget(&lines, width);
+            let budget = render::id_budget(&self.id_columns, &lines, width);
             let text_width = budget.unwrap_or(width);
             for (index, line) in lines.iter().enumerate() {
                 let text = if compact {
@@ -1460,10 +1585,11 @@ impl<'p> Runner<'p> {
                 };
                 let mut row = theme.pane_step(mark, &text);
                 if let (Some(_), Some(id)) = (budget, &line.id) {
+                    let id = self.id_columns.pad(id);
                     let gap = width.saturating_sub(screen::display_width(&row) + id.len());
                     if gap >= 2 {
                         row.push_str(&" ".repeat(gap));
-                        row.push_str(&theme.faint(id));
+                        row.push_str(&theme.faint(&id));
                     }
                 }
                 plan.steps.push(row);
@@ -1527,6 +1653,11 @@ impl<'p> Runner<'p> {
             "╰─❯ {}",
             render::escape_controls(&self.opts.invocation)
         ));
+        if self.trusted.is_some() {
+            self.say("# trusted — gates off; `confirm` and `ask` still ask");
+        } else if let crate::trust::State::Untrusted(Some(why)) = &self.opts.trust {
+            self.say(&format!("# {}", render::escape_controls(why)));
+        }
     }
 
     // ---- inputs ----
@@ -1702,6 +1833,8 @@ impl<'p> Runner<'p> {
             open: false,
             scroll: false,
             reads: false,
+            check: false,
+            checks: false,
         };
         self.ask(&Style::Pause(action), keys, &|_| {})?;
         self.screen.borrow_mut().erase_to_mark();
@@ -1799,6 +1932,73 @@ impl<'p> Runner<'p> {
                 self.pins.insert(file, Pin { bytes, hash });
             }
         }
+    }
+
+    /// Whether every executable of the stage that trust hashes holds the bytes `korin trust`
+    /// approved. A script must have been pinned at the stage's start with them; a script
+    /// with no pin, such as one that could not be read, does not match. Another executable
+    /// named by path is read now. When one does not match, the stage gates, and the run log
+    /// says why.
+    fn stage_matches_trust(&self, stage: &ir::Stage) -> bool {
+        let Some(manifest) = &self.trusted else {
+            return false;
+        };
+        let scripts = self.scripts_in(stage.steps.iter());
+        let mut changed: Vec<PathBuf> = scripts
+            .iter()
+            .filter(|file| {
+                !matches!(
+                    (self.pins.get(*file), manifest.executable(file)),
+                    (Some(pin), Some(hash)) if pin.hash == hash
+                )
+            })
+            .cloned()
+            .collect();
+        for file in self.path_executables_in(&stage.steps) {
+            if scripts.contains(&file) || changed.contains(&file) {
+                continue;
+            }
+            let now = std::fs::read(&file)
+                .ok()
+                .map(|b| Sha256::digest(&b).to_vec());
+            if now.as_deref() != manifest.executable(&file) || now.is_none() {
+                changed.push(file);
+            }
+        }
+        for file in &changed {
+            self.say(&format!(
+                "# warn: {} changed since `korin trust`; this stage gates",
+                render::escape_controls(&home_relative(file))
+            ));
+        }
+        changed.is_empty()
+    }
+
+    /// The files of the commands in `steps` that name their executable by path, resolved
+    /// before stage 1, inside blocks and templates too, each once.
+    fn path_executables_in(&self, steps: &[Step]) -> Vec<PathBuf> {
+        fn walk(runner: &Runner<'_>, steps: &[Step], out: &mut Vec<PathBuf>) {
+            for step in steps {
+                match &step.kind {
+                    StepKind::Command(c) => {
+                        if let ir::Exe::Path(_) = c.exe
+                            && let Some(file) = runner.exes.get(&c.exe.display())
+                            && !out.contains(file)
+                        {
+                            out.push(file.clone());
+                        }
+                    }
+                    StepKind::When { body, .. }
+                    | StepKind::Each { body, .. }
+                    | StepKind::Poll { body, .. }
+                    | StepKind::Call { body, .. } => walk(runner, body, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(self, steps, &mut out);
+        out
     }
 
     /// Whether a script's file still holds the bytes pinned for the stage.
@@ -2565,10 +2765,13 @@ impl<'p> Runner<'p> {
             };
             let hint = keys.hint(style, self.view.get());
             let prompt = match style {
-                Style::Question(question) => self.opts.theme.question(&question(self), &hint),
+                Style::Question(question) | Style::Check(question) => {
+                    self.opts.theme.question(&question(self), &hint)
+                }
                 Style::Pause(action) => self.opts.theme.pause(action, &hint),
             };
             let question = matches!(style, Style::Question(_));
+            let pause = matches!(style, Style::Pause(_));
             let key = if self.opts.require_enter || !std::io::stdin().is_terminal() {
                 // The prompt sits under the pane, which holds what it asks about.
                 let line = read_line_interruptible(&self.signals, &prompt, "")?;
@@ -2583,7 +2786,9 @@ impl<'p> Runner<'p> {
                     (None, true) => Some(Key::No),
                     // `y` continues a pause too, unadvertised: it is the key a person
                     // reaches for after a run of gates.
-                    (None, false) if matches!(line, "" | "y" | "yes") => Some(Key::Continue),
+                    (None, false) if pause && matches!(line, "" | "y" | "yes") => {
+                        Some(Key::Continue)
+                    }
                     (None, false) => None,
                 }
             } else {
@@ -2602,7 +2807,9 @@ impl<'p> Runner<'p> {
                             ([b'n' | b'N' | b'\r' | b'\n', ..] | [0x1b], true) => {
                                 Some((Key::No, "n"))
                             }
-                            ([b'\r' | b'\n' | b' ' | b'y', ..], false) => Some((Key::Continue, "")),
+                            ([b'\r' | b'\n' | b' ' | b'y', ..], false) if pause => {
+                                Some((Key::Continue, ""))
+                            }
                             // Anything else, such as an arrow key's escape sequence, is ignored.
                             _ => None,
                         }
@@ -2681,6 +2888,22 @@ impl<'p> Runner<'p> {
                     .event("pause", json!({"stage": id, "auto": true}));
                 self.journal.report("- continued by `--yes`");
             }
+        } else if self.trusted.is_some() && self.stage_matches_trust(stage) {
+            // `korin trust` covers the wizard, and this stage's scripts are the ones it
+            // approved.
+            if gated {
+                opened = "approved (trusted)";
+                self.journal
+                    .event("gate_auto", json!({"stage": id, "reason": "trusted"}));
+                self.journal.report("- gate approved (trusted)");
+            } else {
+                opened = "continued (trusted)";
+                self.journal.event(
+                    "pause",
+                    json!({"stage": id, "auto": true, "reason": "trusted"}),
+                );
+                self.journal.report("- continued (trusted)");
+            }
         } else if self.all_reads && !stage.mutating {
             // `Y` earlier in the run: a stage that only reads goes on without asking. A
             // mutating stage never gets here.
@@ -2706,6 +2929,8 @@ impl<'p> Runner<'p> {
                 open: false,
                 scroll: false,
                 reads: true,
+                check: false,
+                checks: false,
             };
             // A `gate` line's text renders at each ask, so a value changed in the values view
             // shows in the question too. It stays one line, whatever its text holds.
@@ -2897,6 +3122,245 @@ impl<'p> Runner<'p> {
         Ok(())
     }
 
+    /// Shows a check and waits for its mark. The text is set now, once: redacted, then put
+    /// on one line. Neither `Y`, `--yes` nor trust answers a check.
+    fn check(&mut self, check: &ir::Check, step: &'p Step, path: &str) -> Result<(), Stop> {
+        let shown = |r: &Self, t: &Interpolated| checks::one_line(&r.display_interpolated(t));
+        let key = checks::occurrence(&step.id, path);
+        let title = shown(self, &check.title);
+        let fields: Vec<(&str, String)> = [
+            ("action", &check.action),
+            ("look", &check.look),
+            ("criteria", &check.criteria),
+        ]
+        .into_iter()
+        .filter_map(|(label, text)| text.as_ref().map(|t| (label, shown(self, t))))
+        .collect();
+        self.checks.shown(checks::Mark {
+            key: key.clone(),
+            step: step.id.clone(),
+            stage: self.stage_now,
+            top: checks::top_index(path),
+            title: title.clone(),
+            outcome: None,
+            note: String::new(),
+        });
+        self.journal.event(
+            "check_shown",
+            json!({"check": key, "step": step.id, "title": title}),
+        );
+        let steps = self.remaining();
+        self.screen.borrow_mut().clear_all();
+        self.screen.borrow_mut().mark();
+        self.pane_scroll.set(0);
+        let note = std::cell::RefCell::new(String::new());
+        let redraw = |r: &Self| {
+            let theme = r.opts.theme;
+            let mut lines = vec![format!(
+                "  {} {title}",
+                theme.faint(&format!("check {key}"))
+            )];
+            for (label, text) in &fields {
+                lines.push(format!(
+                    "    {} {text}",
+                    theme.faint(&format!("{label:<8}"))
+                ));
+            }
+            if !note.borrow().is_empty() {
+                lines.push(format!("    {} {}", theme.faint("note    "), note.borrow()));
+            }
+            if !steps.is_empty() {
+                lines.push(String::new());
+                lines.push(theme.lines("  next:"));
+                lines.extend(r.preview_lines(&steps));
+            }
+            r.show_prompt_pane(lines);
+        };
+        redraw(self);
+        *self.prompt_scripts.borrow_mut() = self.scripts_in(steps.iter().copied());
+        let question = |r: &Self| format!("Check {key}: {}", r.shorten_text(&title));
+        loop {
+            let keys = Keys {
+                view: true,
+                legend: true,
+                values: true,
+                skip: self.p.stage(self.stage_now).skip != SkipRule::Never,
+                check: true,
+                checks: self.checks.any_marked(),
+                ..Keys::default()
+            };
+            let outcome = match self.ask(&Style::Check(&question), keys, &redraw)? {
+                Key::Pass => checks::Outcome::Pass,
+                Key::Fail => checks::Outcome::Fail,
+                Key::SkipCheck => checks::Outcome::Skip,
+                Key::Note => {
+                    let typed = self.in_dialog(|r| r.read_note(""))?;
+                    *note.borrow_mut() = typed;
+                    self.redraw_prompt(&redraw);
+                    continue;
+                }
+                Key::Checks => {
+                    self.in_dialog(Self::checks_list)?;
+                    self.redraw_prompt(&redraw);
+                    continue;
+                }
+                Key::Skip => {
+                    if self.skip_rest_at(step, &steps)? {
+                        return Err(Stop::skip_rest());
+                    }
+                    self.redraw_prompt(&redraw);
+                    continue;
+                }
+                _ => continue,
+            };
+            if outcome == checks::Outcome::Fail && note.borrow().is_empty() {
+                let typed = self.in_dialog(|r| r.read_note(""))?;
+                *note.borrow_mut() = typed;
+            }
+            let note = note.into_inner();
+            if let Some(mark) = self.checks.get_mut(&key) {
+                mark.outcome = Some(outcome);
+                mark.note.clone_from(&note);
+            }
+            self.close_gate();
+            let (sign, word) = match outcome {
+                checks::Outcome::Pass => ("✓", "pass"),
+                checks::Outcome::Fail => ("✗", "fail"),
+                checks::Outcome::Skip => ("-", "skip"),
+            };
+            let tail = if note.is_empty() {
+                String::new()
+            } else {
+                format!(" — {note}")
+            };
+            self.say(&format!("{sign} check {key} {word}: {title}{tail}"));
+            self.update_pane();
+            self.journal.event(
+                "check",
+                json!({"check": key, "step": step.id, "title": title, "outcome": word, "note": note}),
+            );
+            return Ok(());
+        }
+    }
+
+    /// Erases what a key or dialog printed at a prompt and draws its pane again.
+    fn redraw_prompt(&self, redraw: &dyn Fn(&Self)) {
+        {
+            let mut screen = self.screen.borrow_mut();
+            screen.erase_to_mark();
+            screen.mark();
+        }
+        redraw(self);
+    }
+
+    /// A one-line note box. The note is redacted and put on one line; Enter alone leaves
+    /// `keep`, which is empty for a new note.
+    fn read_note(&self, keep: &str) -> Result<String, Stop> {
+        let label = if keep.is_empty() {
+            "note (Enter for none):"
+        } else {
+            "note (Enter keeps it):"
+        };
+        let line = self.read_line(&self.opts.theme.ask(label))?;
+        let line = checks::one_line(&self.redactor.redact(line.trim()));
+        Ok(if line.is_empty() {
+            keep.to_string()
+        } else {
+            line
+        })
+    }
+
+    /// The checks list: every check marked so far, by number. Picking one marks it again
+    /// or edits its note. Commands never run again.
+    fn checks_list(&mut self) -> Result<(), Stop> {
+        let marked: Vec<checks::Mark> = self
+            .checks
+            .marks()
+            .iter()
+            .filter(|m| m.outcome.is_some())
+            .cloned()
+            .collect();
+        if marked.is_empty() {
+            return Ok(());
+        }
+        self.say("  checks:");
+        let width = marked.iter().map(|m| m.key.len()).max().unwrap_or(0);
+        for (index, mark) in marked.iter().enumerate() {
+            let note = if mark.note.is_empty() {
+                String::new()
+            } else {
+                format!(" — {}", mark.note)
+            };
+            self.say(&format!(
+                "  {:>4}  {:<width$}  {:<4}  {}{note}",
+                index + 1,
+                mark.key,
+                checks::word(mark.outcome),
+                self.shorten_text(&mark.title),
+            ));
+        }
+        let answer = self.read_number("mark again")?;
+        let Some(mark) = answer
+            .trim()
+            .parse::<usize>()
+            .ok()
+            .and_then(|n| n.checked_sub(1))
+            .and_then(|n| marked.get(n))
+        else {
+            return Ok(());
+        };
+        let prompt = self.opts.theme.ask(&format!(
+            "{}: p pass · x fail · - skip · n note · Enter back",
+            mark.key
+        ));
+        let (outcome, note) = match self.read_choice(&prompt, &['p', 'x', '-', 'n'])? {
+            Some('p') => (Some(checks::Outcome::Pass), mark.note.clone()),
+            Some('-') => (Some(checks::Outcome::Skip), mark.note.clone()),
+            Some('x') => (Some(checks::Outcome::Fail), self.read_note(&mark.note)?),
+            Some('n') => (mark.outcome, self.read_note(&mark.note)?),
+            _ => return Ok(()),
+        };
+        let (from, to) = (checks::word(mark.outcome), checks::word(outcome));
+        if let Some(entry) = self.checks.get_mut(&mark.key) {
+            entry.outcome = outcome;
+            entry.note.clone_from(&note);
+        }
+        self.journal.event(
+            "check_remark",
+            json!({"check": mark.key, "from": from, "to": to, "note": note}),
+        );
+        self.records
+            .push(format!("↺ check {} {from} → {to}", mark.key));
+        Ok(())
+    }
+
+    /// Offers to skip the rest of the stage from `step`, with the skip dialog's rules. Tells
+    /// whether the operator skipped it; the caller then stops the stage.
+    fn skip_rest_at(&mut self, step: &Step, steps: &[&'p Step]) -> Result<bool, Stop> {
+        let partial = skip::made_by(steps.iter().copied());
+        let what = format!("the rest of {}", self.p.stage(self.stage_now).name());
+        let decided = self.skipped.clone();
+        let now = Some(self.stage_now);
+        let skipped = self.in_dialog(|r| r.skip_dialog(&decided, &partial, now, &what, false))?;
+        if skipped {
+            self.close_gate();
+            self.journal.event(
+                "stage_skip",
+                json!({
+                    "stage": stage_id(self.p.stage(self.stage_now)),
+                    "by": "operator",
+                    "from_step": step.id,
+                    "needs": [],
+                }),
+            );
+            self.journal.report(&format!(
+                "- the rest skipped by the operator at step {}",
+                step.id
+            ));
+        }
+        Ok(skipped)
+    }
+
     /// Runs a stage's steps. When a step in a `retry` stage fails, and an operator is there
     /// to answer, the stage asks whether to run again from that step, from its first step,
     /// or to stop. A step inside `when`, `each` or `poll` runs again from the top-level step
@@ -2923,6 +3387,7 @@ impl<'p> Runner<'p> {
             };
             attempt += 1;
             start = if from_failed { index } else { 0 };
+            self.checks.supersede(stage.number, start);
             let from = stage.steps[start].id.clone();
             *self.retries.entry(stage.number).or_default() += 1;
             self.journal.event(
@@ -2986,6 +3451,7 @@ impl<'p> Runner<'p> {
         self.update_pane();
         match &step.kind {
             StepKind::Command(command) => self.command(command, step, path, suffix, deadline),
+            StepKind::Check(check) => self.check(check, step, path),
             StepKind::Confirm(text) => {
                 let text = self.display_interpolated(text);
                 // Everything left in the stage, shown in full in the pane as at a gate. Once
@@ -3012,6 +3478,8 @@ impl<'p> Runner<'p> {
                     open: false,
                     scroll: false,
                     reads: true,
+                    check: false,
+                    checks: false,
                 };
                 let question = |r: &Self| r.shorten_text(&text);
                 *self.prompt_scripts.borrow_mut() = self.scripts_in(steps.iter().copied());
@@ -3031,29 +3499,7 @@ impl<'p> Runner<'p> {
                             return Ok(());
                         }
                         Key::Skip => {
-                            let partial = skip::made_by(steps.iter().copied());
-                            let what =
-                                format!("the rest of {}", self.p.stage(self.stage_now).name());
-                            let decided = self.skipped.clone();
-                            let now = Some(self.stage_now);
-                            let skipped = self.in_dialog(|r| {
-                                r.skip_dialog(&decided, &partial, now, &what, false)
-                            })?;
-                            if skipped {
-                                self.close_gate();
-                                self.journal.event(
-                                    "stage_skip",
-                                    json!({
-                                        "stage": stage_id(self.p.stage(self.stage_now)),
-                                        "by": "operator",
-                                        "from_step": step.id,
-                                        "needs": [],
-                                    }),
-                                );
-                                self.journal.report(&format!(
-                                    "- the rest skipped by the operator at step {}",
-                                    step.id
-                                ));
+                            if self.skip_rest_at(step, &steps)? {
                                 return Err(Stop::skip_rest());
                             }
                             {
@@ -4061,8 +4507,8 @@ impl<'p> Runner<'p> {
             format!("{}{tail}", status_note.join(" · "))
         });
 
-        // Store values and log captures, all on one `→` line.
-        let mut captured: Vec<String> = Vec::new();
+        // Store values and log captures, one line each, the first marked `→`.
+        let mut captured: Vec<(String, String)> = Vec::new();
         let mut failures = Vec::new();
         for (capture, result, file) in &results {
             let name = self.p.sym(capture.sym).name.clone();
@@ -4075,7 +4521,7 @@ impl<'p> Runner<'p> {
                         } else {
                             self.capture_shown(data)
                         };
-                        captured.push(format!("{name} = {shown}"));
+                        captured.push((name.clone(), shown));
                     } else {
                         self.journal.event(
                             "capture",
@@ -4095,7 +4541,7 @@ impl<'p> Runner<'p> {
                     );
                 }
                 Extract::Absent => {
-                    captured.push(format!("{name} = (absent)"));
+                    captured.push((name.clone(), "(absent)".to_string()));
                     self.journal.event(
                         "capture",
                         json!({"invocation_id": invocation, "name": name, "absent": true}),
@@ -4107,7 +4553,7 @@ impl<'p> Runner<'p> {
             }
         }
         if !captured.is_empty() {
-            self.note_line(&format!("  → {}", captured.join("  ·  ")));
+            self.note_line(&captured_lines(&captured));
         }
         if let Some(status) = status_note {
             self.note(&status);
@@ -5213,7 +5659,7 @@ fn slug(title: &str) -> String {
 /// Finds `name` on `PATH` and returns an absolute path. An empty or relative `PATH` entry is
 /// resolved against the cwd, so a step's own `env PATH=...` can never send the spawn to a
 /// different binary.
-fn find_on_path(name: &str) -> Option<PathBuf> {
+pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     let cwd = std::env::current_dir().ok()?;
     std::env::split_paths(&path)
@@ -5221,7 +5667,7 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
         .find(|candidate| is_executable(candidate))
 }
 
-fn is_executable(path: &Path) -> bool {
+pub(crate) fn is_executable(path: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
@@ -5788,6 +6234,18 @@ fn read_key_interruptible<T>(
     after: &str,
     answer: impl Fn(&[u8]) -> Option<(T, &'static str)>,
 ) -> Result<(T, &'static str), Stop> {
+    read_key_armed(signals, prompt, after, ARMING, answer)
+}
+
+/// [`read_key_interruptible`], discarding keys for `arming` after the prompt instead of
+/// [`ARMING`]. A list that redraws after every key arms only once, when it first shows.
+fn read_key_armed<T>(
+    signals: &Signals,
+    prompt: &str,
+    after: &str,
+    arming: Duration,
+    answer: impl Fn(&[u8]) -> Option<(T, &'static str)>,
+) -> Result<(T, &'static str), Stop> {
     use nix::sys::termios::{LocalFlags, SetArg, SpecialCharacterIndices, tcgetattr, tcsetattr};
     use std::io::Read as _;
 
@@ -5808,7 +6266,7 @@ fn read_key_interruptible<T>(
     let _restore = RestoreModes(restore);
     print!("{prompt}{after}");
     let _ = std::io::stdout().flush();
-    let armed = Instant::now() + ARMING;
+    let armed = Instant::now() + arming;
     loop {
         let [sig_int, sig_term, _] = signals.fds();
         let mut fds = [
@@ -5894,6 +6352,26 @@ fn home_relative(path: &Path) -> String {
     }
 }
 
+/// A step's captured values, one `name = value` line each with the `=` signs lined up. The
+/// first line is marked `→`; the rest indent to its names.
+fn captured_lines(captured: &[(String, String)]) -> String {
+    use unicode_width::UnicodeWidthStr as _;
+    let widest = captured
+        .iter()
+        .map(|(name, _)| name.width())
+        .max()
+        .unwrap_or(0);
+    captured
+        .iter()
+        .enumerate()
+        .map(|(index, (name, shown))| {
+            let lead = if index == 0 { "  → " } else { "    " };
+            let pad = " ".repeat(widest - name.width());
+            format!("{lead}{name}{pad} = {shown}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5930,6 +6408,7 @@ mod tests {
             cwd: dir.to_path_buf(),
             theme: Theme::PLAIN,
             invocation: String::new(),
+            trust: crate::trust::State::Untrusted(None),
         }
     }
 

@@ -171,6 +171,7 @@ impl<'a> Parser<'a> {
         let mut gates: Option<(GateMode, Span)> = None;
         let mut mode: Option<(Mode, Span)> = None;
         let mut unattended: Option<Span> = None;
+        let mut trust_never: Option<Span> = None;
         let mut allow: Option<(Vec<Spanned<String>>, Span)> = None;
         let mut env_files = Vec::new();
         let mut uses = Vec::new();
@@ -190,7 +191,7 @@ impl<'a> Parser<'a> {
             };
             let header_keyword = matches!(
                 keyword.as_str(),
-                "title" | "gates" | "mode" | "unattended" | "allow" | "env"
+                "title" | "gates" | "mode" | "unattended" | "trust" | "allow" | "env"
             );
             if header_keyword && (!stages.is_empty() || preflight.is_some()) {
                 self.errors.push(self.err(
@@ -242,6 +243,12 @@ impl<'a> Parser<'a> {
                     cur.expect_keyword("allowed")?;
                     cur.expect_end()?;
                     set_once(self.file, &mut unattended, node.span(), node.span(), "unattended")
+                }),
+                "trust" => self.no_children(node).and_then(|()| {
+                    cur.expect_keyword("trust")?;
+                    cur.expect_keyword("never")?;
+                    cur.expect_end()?;
+                    set_once(self.file, &mut trust_never, node.span(), node.span(), "trust")
                 }),
                 "allow" => self.no_children(node).and_then(|()| {
                     cur.expect_keyword("allow")?;
@@ -338,6 +345,7 @@ impl<'a> Parser<'a> {
                 mode: mode.map(|(mode, _)| mode).unwrap_or_default(),
                 mode_span: mode.map(|(_, span)| span),
                 unattended,
+                trust_never,
                 allow: allow.map(|(names, _)| names),
                 env_files,
             },
@@ -762,6 +770,12 @@ impl<'a> Parser<'a> {
                 cur.expect_end()?;
                 Ok(Step::Confirm { text, span })
             }
+            "check" if !cur.is_call() => self.check(node, cur),
+            "action" | "look" | "criteria" if !cur.is_call() => Err(self.err(
+                "misplaced",
+                span,
+                format!("`{keyword}` belongs indented under a `check`"),
+            )),
             "ask" => {
                 self.no_children(node)?;
                 cur.expect_keyword("ask")?;
@@ -857,7 +871,7 @@ impl<'a> Parser<'a> {
                 } else {
                     Err(self
                         .err("unknown-step", span, format!("unknown step `{keyword}`"))
-                        .help("steps are read, mutate, script, interactive, confirm, ask, assert, when, each, poll, note, warn, record, or a template call like `rds.cluster({id}) as c`"))
+                        .help("steps are read, mutate, script, interactive, confirm, check, ask, assert, when, each, poll, note, warn, record, or a template call like `rds.cluster({id}) as c`"))
                 }
             }
         }
@@ -988,6 +1002,71 @@ impl<'a> Parser<'a> {
             }
         }
         Ok(())
+    }
+
+    /// A `check` line, with its optional `action`, `look` and `criteria` lines, each at most
+    /// once and in that order.
+    fn check(&mut self, node: &Node, mut cur: Cur<'_>) -> PResult<Step> {
+        const FIELDS: [&str; 3] = ["action", "look", "criteria"];
+        cur.expect_keyword("check")?;
+        let title = cur.string()?;
+        cur.expect_end()?;
+        let mut fields: [Option<Interpolated>; 3] = [None, None, None];
+        let mut last: Option<usize> = None;
+        for child in &node.children {
+            let mut child_cur = self.cur(child);
+            let keyword = child_cur.peek_ident();
+            let Some(at) = keyword
+                .as_deref()
+                .and_then(|k| FIELDS.iter().position(|f| *f == k))
+            else {
+                self.errors.push(
+                    self.err(
+                        "syntax",
+                        child.span(),
+                        "a `check` holds only `action`, `look` and `criteria` lines",
+                    )
+                    .help("put other steps before or after the check, not under it"),
+                );
+                continue;
+            };
+            let field = FIELDS[at];
+            let parsed = self.recover(|p| {
+                p.no_children(child)?;
+                child_cur.expect_keyword(field)?;
+                let text = child_cur.string()?;
+                child_cur.expect_end()?;
+                Ok(text)
+            });
+            let Some(text) = parsed else { continue };
+            if fields[at].is_some() {
+                self.errors.push(self.err(
+                    "syntax",
+                    child.span(),
+                    format!("the check already has `{field}`"),
+                ));
+            } else if last.is_some_and(|last| last > at) {
+                self.errors.push(
+                    self.err(
+                        "syntax",
+                        child.span(),
+                        format!("`{field}` comes before `{}`", FIELDS[last.unwrap_or(0)]),
+                    )
+                    .help("write them in the order `action`, `look`, `criteria`"),
+                );
+            } else {
+                fields[at] = Some(text);
+                last = Some(at);
+            }
+        }
+        let [action, look, criteria] = fields;
+        Ok(Step::Check(crate::ast::Check {
+            title,
+            action,
+            look,
+            criteria,
+            span: node.span(),
+        }))
     }
 
     fn poll(&mut self, node: &Node, mut cur: Cur<'_>) -> PResult<Step> {

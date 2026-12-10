@@ -138,7 +138,8 @@ pager. The program gets a redacted copy, named with the kind's extension.
   In a terminal, press `Y` at a prompt instead: it stops the prompts of stages that only read,
   and keeps every other. See [Yes to every read](gates.md#yes-to-every-read-y).
 - `--from <stage>` starts at a later stage, by title or number. See
-  [Resume after a stop](../guides/resume.md).
+  [Resume after a stop](../guides/resume.md). `--from` with no stage lets you pick one: see
+  [Pick a start](#pick-a-start).
 - `--skip <stage>` skips a stage, by title or number. Repeat it for each stage. See
   [Skipping a stage](gates.md#skipping-a-stage).
 - `--set name=value` gives a capture or an expect of a skipped stage, so the stages that
@@ -149,6 +150,8 @@ pager. The program gets a redacted copy, named with the kind's extension.
   default is 20, and `0` never shows one. See [`script`](steps.md#what-the-gate-shows).
 - `--kill-grace <seconds>` sets how long korin waits between `SIGTERM` and `SIGKILL` when it
   stops a command.
+- `--gates` asks at every gate and pause as usual, even when [`korin trust`](#korin-trust)
+  covers the wizard. It lasts for this run only.
 - `--require-enter` makes gates and `confirm` take `y` or `n` followed by Enter, instead of a
   single key, and `f` followed by Enter switches the view. `Y` followed by Enter is yes to
   every read. A pause then continues on an empty line or on `y`. Setting `KORIN_REQUIRE_ENTER=1` does the same.
@@ -161,9 +164,42 @@ stops the run there: give the value with `--set`, or skip that stage too.
 |---|---|
 | 0 | The run completed, or ended early because a `skip ends` stage was skipped. |
 | 1 | The run stopped: a gate was declined, a command failed or timed out, an `assert` was false, a poll ran out of time, or korin could not start the run. |
+| 3 | The run completed, or ended early, and a [`check`](steps.md#check) failed. |
 | 130 | The run was cancelled: Ctrl-C, or korin received `SIGTERM` or `SIGHUP`. |
 
-When a run stops, korin prints why, the step, and the journal path.
+When a run stops, korin prints why, the step, and the journal path. A cancel wins over a
+failure, and a failure wins over a failed check: a run that fails after a failed check exits
+1.
+
+### Pick a start
+
+`--from` with no stage lists the wizard's stages. Move with the arrow keys or `j` and `k`,
+and press Enter to start at the highlighted stage. `q` or Esc quits before anything runs:
+no preflight, and no journal.
+
+```korin title="pick.korin"
+--8<-- "docs-site/examples/reference/cli/pick.korin"
+```
+
+Under the list, korin names the values a run that starts there may ask for: the ones that
+earlier stages would have made. A value you give with `--set` or `--param` is left out. In a
+wizard with [`check`](steps.md#check) steps, each row also says how many checks the stage
+holds.
+
+--8<-- "docs-site/docs/generated/transcripts/reference/cli/pick.prompt-2.html"
+
+The wizard can go in the stage's place, so you can add `--from` to the end of a command
+without moving anything:
+
+```sh
+korin run pick.korin --from
+korin run --from pick.korin
+```
+
+A path in the stage's place counts as the wizard only when the command has no wizard of its
+own, the path ends in `.korin`, and the file exists. Otherwise it is a stage's title.
+
+The list needs a terminal. Without one, give the stage: `--from Test`.
 
 ### Ctrl-C
 
@@ -180,7 +216,8 @@ korin.
 
 `korin check` parses the wizard, expands every template, and runs every check without running
 any command. It exits 1 if it finds an error. `--from <stage>` also checks that a run can
-start at that stage.
+start at that stage. `--from` with no stage lets you [pick one](#pick-a-start), except with
+`--format json`.
 
 Warnings point at something that works but likely reads worse than it could. They do not
 change the exit code. One warns about a `confirm` that opens a gated stage: the gate has just
@@ -215,6 +252,32 @@ agents:
 `korin plan` prints every stage and step, with placeholders for values not known until the
 run. It marks each stage as mutating or read-only, with a gate, without one, or with a
 guide's pause, and whether a run can start there with `--from`. See [Gates](gates.md#korin-plan) for an example.
+
+## `korin trust`
+
+```text
+--8<-- "docs-site/docs/generated/help/trust.txt"
+```
+
+`korin trust <file>` lets the wizard run without its gates and pauses, in a terminal, until
+the wizard, a module it imports, a script it runs, or an executable it runs by path changes. `confirm`, `ask` and retry
+prompts still ask. See [Trust](gates.md#trust-run-a-routine-wizard-straight-through).
+
+```sh
+korin trust release.korin
+korin trust --list
+korin trust --revoke release.korin
+```
+
+`--list` shows each trusted wizard, when you trusted it, and whether it is still `current`.
+A `stale` wizard changed since; run `korin trust` on it again once you have read the change.
+
+The store is a file in `$KORIN_STATE`, else `$XDG_STATE_HOME/korin`, else
+`~/.local/state/korin`; each must be an absolute path to count. korin creates it readable by
+you alone, and trusts nothing when the store or its directory belongs to another user, when
+others may write to it, or when it is not a trust file. `korin trust` exits 2 when it refuses:
+for a wizard with [`trust never`](file.md#trust-never), a script or program it cannot read, or a store it
+cannot use.
 
 ## `korin fmt`
 

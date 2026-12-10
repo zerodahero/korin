@@ -1,0 +1,12 @@
+Run a wizard without gates or pauses from now on, while it, its scripts and the executables it runs by path stay as they are. `confirm`, `ask` and checks still ask
+
+Usage: korin trust [OPTIONS] [FILE]
+
+Arguments:
+  [FILE]  The wizard file
+
+Options:
+      --color <COLOR>  When to use color: `auto` colors a terminal unless `NO_COLOR` is set. Also set by the config key `color`; the default is `auto` [possible values: auto, always, never]
+      --revoke         Stop trusting the wizard
+      --list           List every trusted wizard, and whether it is still as it was
+  -h, --help           Print help

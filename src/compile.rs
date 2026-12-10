@@ -477,6 +477,7 @@ impl Compiler {
             let gate = self.gate_text(&mut ctx, preflight.gate.as_ref());
             let steps = self.steps(&mut ctx, &preflight.steps, "p");
             self.check_read_only(&steps, None, ReadOnly::Preflight);
+            self.check_no_checks_in_preflight(&steps);
             let gate = self.check_gate(&ctx, 0, preflight, gate, &steps, &wizard.header);
             self.check_leading_confirm(&ctx, 0, &steps, &wizard.header);
             ir::Stage {
@@ -556,6 +557,14 @@ impl Compiler {
             gates: wizard.header.gates,
             mode: wizard.header.mode,
             unattended: wizard.header.unattended.is_some(),
+            trust_never: wizard.header.trust_never.is_some(),
+            sources: std::iter::once((file.path.display().to_string(), Arc::clone(file)))
+                .chain(
+                    self.mods
+                        .iter()
+                        .map(|m| (m.key.clone(), Arc::clone(&m.file))),
+                )
+                .collect(),
             params,
             preflight,
             stages,
@@ -1207,6 +1216,7 @@ impl Compiler {
             let what = match &step.kind {
                 ir::StepKind::Command(c) if c.kind.is_mutating() => Some(c.kind.keyword()),
                 ir::StepKind::Confirm(_) => Some("confirm"),
+                ir::StepKind::Check(_) => Some("check"),
                 ir::StepKind::Ask { .. } => Some("ask"),
                 ir::StepKind::When { body, .. }
                 | ir::StepKind::Each { body, .. }
@@ -1682,6 +1692,49 @@ impl Compiler {
         }
     }
 
+    /// A line of a `check`, shown to the operator: its values are tracked like any other
+    /// use, so `--from` and skips account for them, and it may not show a secret.
+    fn check_text(
+        &mut self,
+        ctx: &mut Ctx,
+        text: &ast::Interpolated,
+        what: &str,
+    ) -> ir::Interpolated {
+        let text = self.interpolated(ctx, text, ICtx::Text);
+        self.check_no_secret(&text, what);
+        text
+    }
+
+    /// The preflight runs before any stage, as setup the operator does not judge, so it
+    /// holds no `check`, even inside a template. A check in a template is reported at the
+    /// call.
+    fn check_no_checks_in_preflight(&mut self, steps: &[ir::Step]) {
+        for step in steps {
+            let Some(check) = first_check(std::slice::from_ref(step)) else {
+                continue;
+            };
+            let diag = if std::ptr::eq(check, step) {
+                Diag::error(
+                    &step.loc.file,
+                    "preflight",
+                    step.loc.span,
+                    "a preflight cannot contain `check`",
+                )
+            } else {
+                Diag::error(
+                    &step.loc.file,
+                    "preflight",
+                    step.loc.span,
+                    format!(
+                        "this step runs the `check` at {}, and a preflight cannot contain one",
+                        check.id
+                    ),
+                )
+            };
+            self.push(diag.help("move the check into a stage"));
+        }
+    }
+
     fn step(&mut self, ctx: &mut Ctx, step: &ast::Step, id: String) -> Option<ir::Step> {
         let loc = ctx.loc(step.span());
         let kind = match step {
@@ -1691,6 +1744,28 @@ impl Compiler {
                 let text = self.interpolated(ctx, text, ICtx::Text);
                 self.check_no_secret(&text, "a `confirm` message");
                 ir::StepKind::Confirm(text)
+            }
+            ast::Step::Check(check) => {
+                self.unattended_error(ctx, check.span, "`check`");
+                let title = self.check_text(ctx, &check.title, "a `check` title");
+                let action = check
+                    .action
+                    .as_ref()
+                    .map(|t| self.check_text(ctx, t, "a `check` line"));
+                let look = check
+                    .look
+                    .as_ref()
+                    .map(|t| self.check_text(ctx, t, "a `check` line"));
+                let criteria = check
+                    .criteria
+                    .as_ref()
+                    .map(|t| self.check_text(ctx, t, "a `check` line"));
+                ir::StepKind::Check(ir::Check {
+                    title,
+                    action,
+                    look,
+                    criteria,
+                })
             }
             ast::Step::Ask {
                 name,
@@ -2279,4 +2354,16 @@ fn short_key(key: &str) -> String {
 
 fn is_name_start(c: char) -> bool {
     c.is_ascii_alphabetic() || c == '_'
+}
+
+/// The first `check` among `steps`, at any depth.
+fn first_check(steps: &[ir::Step]) -> Option<&ir::Step> {
+    steps.iter().find_map(|step| match &step.kind {
+        ir::StepKind::Check(_) => Some(step),
+        ir::StepKind::When { body, .. }
+        | ir::StepKind::Each { body, .. }
+        | ir::StepKind::Poll { body, .. }
+        | ir::StepKind::Call { body, .. } => first_check(body),
+        _ => None,
+    })
 }

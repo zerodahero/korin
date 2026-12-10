@@ -1,0 +1,14 @@
+# The seed gates; each QA stage pauses. One check fails with a note, so the run exits 3.
+answers = [
+  "y",
+  "",
+  "p",
+  "x",
+  "the required question can be left empty",
+  "",
+  "p",
+  "",
+]
+snapshots = [8]
+exit = 3
+journal = true

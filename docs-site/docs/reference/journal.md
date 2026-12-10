@@ -37,6 +37,20 @@ Add `.korin/` to your `.gitignore`.
 
 The report lists approved gates, every `record` line, and how the run ended.
 
+### Checks
+
+A wizard with [`check`](steps.md#check) steps adds a `## Checks` table to the report, one row
+per check in the order of the wizard, with its last mark and note:
+
+```markdown
+--8<-- "docs-site/docs/generated/transcripts/reference/steps/check.report.md"
+```
+
+A check without a mark is `not reached`. That covers a check that never asked, such as one
+in a skipped stage, and one the run stopped at before it was marked. A check inside `each`
+has a row for each item it asked about. A title or note is put on one line, with secrets
+hidden, and a `|` in it is escaped. korin writes the table however the run ends.
+
 ### events.jsonl
 
 ```json
@@ -47,7 +61,7 @@ Every event has `kind` and `ts`. The kinds:
 
 | Kind | When |
 |---|---|
-| `run_start`, `run_end` | The run starts, and ends: `completed`, `failed`, `cancelled`, or `ended` when a `skip ends` stage was skipped. |
+| `run_start`, `run_end` | The run starts, and ends: `completed`, `failed`, `cancelled`, `ended` when a `skip ends` stage was skipped, or `checks_failed` when it completed or ended with a failed check. |
 | `stage_skip` | A stage was skipped. `by` is `operator`, `--skip`, `--skip-preflight`, `--from`, `skip also` or `dependency`; `needs` lists the values a dependent read. |
 | `stage_start` | A stage starts. `mutating` says whether it changes anything. |
 | `stage_retry` | A [`retry`](file.md#retry) stage runs again after a failure. It has the `attempt` number, the step that `failed`, and the step it runs `from`. |
@@ -62,6 +76,8 @@ Every event has `kind` and `ts`. The kinds:
 | `capture` | A capture got a value. |
 | `assert` | An `assert` was checked. `passed` says how. When its condition read [`env.NAME`](expressions.md#environment-values), `env` lists each name with `set`, `empty` and its `source`; never the value. |
 | `say` | A `note`, `warn` or `record` was shown. |
+| `check_shown`, `check`, `check_remark` | A check asked; was marked, with its `outcome` and `note`; or was marked again with `b`, `from` one outcome `to` another. Each has the `check`'s occurrence, such as `2.3[1]`. |
+| `checks` | The run ended with checks: the `summary` of their marks. |
 | `handoff_start`, `handoff_end` | An `interactive` program took the terminal, and gave it back. |
 | `escaped` | A cancelled command left a process running that korin could not stop. |
 

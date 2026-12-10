@@ -1,0 +1,9 @@
+---
+source: tests/check.rs
+assertion_line: 758
+expression: "check(&[(\"main.korin\",\nconcat!(\"korin 1\\ntitle \\\"t\\\"\\n\", \"use \\\"./lib/qa.korin\\\"\\n\", \"preflight\\n\",\n\"  check \\\"in the preflight\\\"\\n\", \"  qa.look()\\n\", \"stage \\\"a\\\"\\n\",\n\"  poll every 1s for 5s\\n\", \"    read true\\n\", \"    check \\\"in a poll\\\"\\n\",\n\"    qa.look()\\n\", \"    until 1 == 1\\n\",),),\n(\"lib/qa.korin\", \"define look()\\n  check \\\"in a template\\\"\\n\"),])"
+---
+error main.korin:5:3: preflight: a preflight cannot contain `check`
+error main.korin:6:3: preflight: this step runs the `check` at p.2.1, and a preflight cannot contain one
+error main.korin:10:5: poll: a `poll` repeats reads only, so it cannot contain `check`
+error ./lib/qa.korin:2:3: poll: a `poll` repeats reads only, so it cannot contain `check`

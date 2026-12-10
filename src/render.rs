@@ -857,6 +857,14 @@ pub fn step_lines(
                     .map(StepLine::detail),
             );
         }
+        StepKind::Check(check) => out.push(StepLine::step(
+            format!(
+                "{pad}check \"{}\"",
+                shown_text(values, interpolated(program, &check.title, values, false))
+            ),
+            id,
+            true,
+        )),
         StepKind::Confirm(text) => out.push(StepLine::step(
             format!(
                 "{pad}confirm \"{}\"",
@@ -990,14 +998,91 @@ pub const ID_CLOSE: char = '\u{e005}';
 /// Below this many columns for a row's own text, a preview shows no step ids at all.
 pub const ID_MIN_TEXT: usize = 20;
 
+/// The width of each dot-separated part of the step ids in one program, so ids line up part
+/// by part: `2.1` above `2.1.1`, and ` 2.1` above `10.3`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IdColumns(Vec<usize>);
+
+impl IdColumns {
+    /// The columns that fit every id given.
+    pub fn of<'a>(ids: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut widths: Vec<usize> = Vec::new();
+        for id in ids {
+            for (index, part) in id.split('.').enumerate() {
+                match widths.get_mut(index) {
+                    Some(width) => *width = (*width).max(part.width()),
+                    None => widths.push(part.width()),
+                }
+            }
+        }
+        Self(widths)
+    }
+
+    /// The columns of the whole id column: every part and the dots between them.
+    pub fn width(&self) -> usize {
+        self.0.iter().sum::<usize>() + self.0.len().saturating_sub(1)
+    }
+
+    /// The columns left for text once the id column and a gap of two take theirs, or `None`
+    /// when the program has no ids or they do not fit.
+    pub fn budget(&self, width: usize) -> Option<usize> {
+        if self.0.is_empty() {
+            return None;
+        }
+        width
+            .checked_sub(self.width() + 2)
+            .filter(|left| *left >= ID_MIN_TEXT)
+    }
+
+    /// An id laid out in the columns: each part right-aligned in its own, and spaces for
+    /// the parts it does not have, so every id is [`Self::width`] columns wide.
+    pub fn pad(&self, id: &str) -> String {
+        let parts: Vec<&str> = id.split('.').collect();
+        if parts.len() > self.0.len() {
+            return id.to_string();
+        }
+        let mut out = String::new();
+        for (index, width) in self.0.iter().enumerate() {
+            if index > 0 {
+                out.push(if index < parts.len() { '.' } else { ' ' });
+            }
+            match parts.get(index) {
+                Some(part) => {
+                    out.push_str(&" ".repeat(width.saturating_sub(part.width())));
+                    out.push_str(part);
+                }
+                None => out.push_str(&" ".repeat(*width)),
+            }
+        }
+        out
+    }
+}
+
+/// The id columns of a whole program: every stage's steps, the preflight's too.
+pub fn id_columns(program: &Program) -> IdColumns {
+    let mut lines = Vec::new();
+    for stage in program.preflight.iter().chain(&program.stages) {
+        for step in &stage.steps {
+            step_lines(program, step, 1, &Placeholders, None, &mut lines);
+        }
+    }
+    IdColumns::of(lines.iter().filter_map(|l| l.id.as_deref()))
+}
+
 /// The columns left for the rows' own text once the step ids take their column, or `None`
-/// when the ids do not fit and the rows show without them.
-pub fn id_budget(lines: &[StepLine], width: usize) -> Option<usize> {
-    let widest = lines
-        .iter()
-        .filter_map(|l| l.id.as_ref())
-        .map(|id| id.width())
-        .max()?;
+/// when the rows hold no id, or the ids do not fit and the rows show without them. The
+/// column is as wide as the program's `columns`, so ids line up from one preview to the next.
+pub fn id_budget(columns: &IdColumns, lines: &[StepLine], width: usize) -> Option<usize> {
+    if !lines.iter().any(|l| l.id.is_some()) {
+        return None;
+    }
+    let widest = columns.width().max(
+        lines
+            .iter()
+            .filter_map(|l| l.id.as_ref())
+            .map(|id| id.width())
+            .max()?,
+    );
     width
         .checked_sub(widest + 2)
         .filter(|left| *left >= ID_MIN_TEXT)
@@ -1018,13 +1103,18 @@ pub fn visible_width(text: &str) -> usize {
 
 /// Puts each row's id at the right edge of `width` columns, between [`ID_OPEN`] and
 /// [`ID_CLOSE`]. A row too wide to leave two columns and its id keeps its text, with no id:
-/// an id never takes a row of its own.
-pub fn with_ids(rows: &[(String, Option<String>)], width: usize) -> Vec<String> {
+/// an id never takes a row of its own. Each id is laid out in the program's `columns`.
+pub fn with_ids(
+    rows: &[(String, Option<String>)],
+    width: usize,
+    columns: &IdColumns,
+) -> Vec<String> {
     rows.iter()
         .map(|(text, id)| {
             let Some(id) = id else {
                 return text.clone();
             };
+            let id = &columns.pad(id);
             let used = visible_width(text);
             match width.checked_sub(used + id.width()) {
                 Some(gap) if gap >= 2 => {
@@ -1151,7 +1241,8 @@ pub fn plan(program: &Program, width: usize) -> String {
     if !program.env_files.is_empty() {
         out.push(format!("env files: {}", env_file_list(&program.env_files)));
     }
-    let budget = program_budget(program, width);
+    let columns = id_columns(program);
+    let budget = columns.budget(width);
     if let Some(preflight) = &program.preflight {
         out.push(String::new());
         let gated = program.gates == GateMode::All || preflight.mutating;
@@ -1184,6 +1275,7 @@ pub fn plan(program: &Program, width: usize) -> String {
             &Placeholders,
             width,
             budget,
+            &columns,
         ));
     }
     let total = program.stages.len();
@@ -1244,20 +1336,10 @@ pub fn plan(program: &Program, width: usize) -> String {
             &Placeholders,
             width,
             budget,
+            &columns,
         ));
     }
     out.join("\n") + "\n"
-}
-
-/// The id budget for a whole program: one column of ids for every stage, so they line up.
-fn program_budget(program: &Program, width: usize) -> Option<usize> {
-    let mut lines = Vec::new();
-    for stage in program.preflight.iter().chain(&program.stages) {
-        for step in &stage.steps {
-            step_lines(program, step, 1, &Placeholders, None, &mut lines);
-        }
-    }
-    id_budget(&lines, width)
 }
 
 /// Steps as rows for `width` columns: commands laid out in the columns the ids leave (the
@@ -1269,6 +1351,7 @@ pub fn step_rows(
     values: &dyn Values,
     width: usize,
     budget: Option<usize>,
+    columns: &IdColumns,
 ) -> Vec<String> {
     let text_width = budget.unwrap_or(width);
     let mut lines = Vec::new();
@@ -1277,7 +1360,7 @@ pub fn step_rows(
     }
     let rows = wrap_lines(&split_rows(lines), text_width);
     match budget {
-        Some(_) => with_ids(&rows, width),
+        Some(_) => with_ids(&rows, width, columns),
         None => rows.into_iter().map(|(text, _)| text).collect(),
     }
 }
@@ -1871,6 +1954,7 @@ mod tests {
                 row(&format!("  read ❯ /{}", "x".repeat(40)), Some("1.2")),
             ],
             30,
+            &IdColumns::of(["1.1", "1.2"]),
         );
         let plain: Vec<String> = rows.iter().map(|r| strip_marks(r)).collect();
         assert_eq!(plain[0], format!("  read ❯ ls{}1.1", " ".repeat(16)));
@@ -1883,7 +1967,11 @@ mod tests {
 
     #[test]
     fn a_wide_character_row_places_its_id_at_the_right_cell() {
-        let rows = with_ids(&[row("  note \"中中中\"", Some("2.1"))], 24);
+        let rows = with_ids(
+            &[row("  note \"中中中\"", Some("2.1"))],
+            24,
+            &IdColumns::of(["2.1"]),
+        );
         let plain = strip_marks(&rows[0]);
         assert_eq!(plain.width(), 24, "{plain:?}");
         assert!(plain.ends_with(" 2.1"), "{plain:?}");
@@ -1893,7 +1981,11 @@ mod tests {
     fn a_tab_row_places_its_id_at_the_right_cell() {
         // The tab after `"a` (column 9) goes to column 16.
         assert_eq!(visible_width("  note \"a\tb\""), 18);
-        let rows = with_ids(&[row("  note \"a\tb\"", Some("2.1"))], 30);
+        let rows = with_ids(
+            &[row("  note \"a\tb\"", Some("2.1"))],
+            30,
+            &IdColumns::of(["2.1"]),
+        );
         let plain = strip_marks(&rows[0]);
         assert!(plain.ends_with(" 2.1"), "{plain:?}");
         assert_eq!(visible_width(&plain), 30, "{plain:?}");
@@ -1916,10 +2008,35 @@ mod tests {
     #[test]
     fn a_narrow_width_shows_no_ids() {
         let lines = vec![StepLine::step("  read ❯ ls".into(), "12.3.4", false)];
-        assert_eq!(id_budget(&lines, 10), None);
-        assert_eq!(id_budget(&lines, 4), None);
-        assert_eq!(id_budget(&lines, 40), Some(32));
-        assert_eq!(id_budget(&[], 40), None);
+        let columns = IdColumns::of(["12.3.4"]);
+        assert_eq!(id_budget(&columns, &lines, 10), None);
+        assert_eq!(id_budget(&columns, &lines, 4), None);
+        assert_eq!(id_budget(&columns, &lines, 40), Some(32));
+        assert_eq!(id_budget(&columns, &[], 40), None);
+    }
+
+    #[test]
+    fn ids_line_up_part_by_part() {
+        let columns = IdColumns::of(["p.1", "2.1", "2.1.1", "10.3"]);
+        assert_eq!(columns.width(), 6);
+        assert_eq!(columns.pad("2.1"), " 2.1  ");
+        assert_eq!(columns.pad("2.1.1"), " 2.1.1");
+        assert_eq!(columns.pad("10.3"), "10.3  ");
+        assert_eq!(columns.pad("p.1"), " p.1  ");
+        // The dots of `2.1` and `10.3` share a column.
+        assert_eq!(columns.pad("2.1").find('.'), columns.pad("10.3").find('.'));
+    }
+
+    #[test]
+    fn a_shallow_preview_takes_the_programs_id_column() {
+        // The program's widest ids are elsewhere; this preview holds only `1.1`.
+        let columns = IdColumns::of(["1.1", "1.2.1", "12.1"]);
+        let lines = vec![StepLine::step("  read ❯ ls".into(), "1.1", false)];
+        assert_eq!(id_budget(&columns, &lines, 40), Some(40 - 6 - 2));
+        let rows = with_ids(&[row("  read ❯ ls", Some("1.1"))], 40, &columns);
+        let plain = strip_marks(&rows[0]);
+        assert!(plain.ends_with("   1.1  "), "{plain:?}");
+        assert_eq!(plain.width(), 40);
     }
 
     #[test]

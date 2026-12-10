@@ -26,6 +26,7 @@ are marked by indentation.
 | `gates all\|mutating` | No, default `all` | Which stages ask for approval. See [Gates](gates.md). |
 | `mode stepwise\|guide` | No, default `stepwise` | `guide` makes a read-only walkthrough with no gates. See [Write a guide](../guides/walkthroughs.md). |
 | `unattended allowed` | No | Lets the wizard run without a terminal. See [Run in CI](../guides/ci.md). |
+| `trust never` | No | `korin trust` refuses the wizard, so every run asks at its gates. See [`trust never`](#trust-never). |
 | `allow <name-or-path>, ...` | No | The only executables the wizard may run. |
 | `env file "<path>"` | No, repeatable | A dotenv file that [`env.NAME`](expressions.md#environment-values) reads. See [Env files](#env-files). |
 
@@ -39,6 +40,24 @@ executable is not listed, including commands inside templates. A bare name, such
 
 Use `allow` when someone else wrote the wizard, such as a coding agent. One line tells the
 reader everything it can run.
+
+### `trust never`
+
+[`korin trust`](gates.md#trust-run-a-routine-wizard-straight-through) lets a wizard you run
+often open its own gates. `trust never` keeps a wizard out of that: `korin trust` refuses
+it, and a run ignores trust stored for it earlier. Use it for a wizard whose change is hard
+to undo, such as a rollback, so every run asks at every gate:
+
+```korin title="trust-never.korin"
+--8<-- "docs-site/examples/reference/file/trust-never.korin"
+```
+
+`korin trust` then says why it refuses:
+
+```text
+$ korin trust trust-never.korin
+error: cannot trust trust-never.korin: the wizard says `trust never`
+```
 
 ## Imports
 

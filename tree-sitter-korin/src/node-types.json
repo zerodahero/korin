@@ -96,6 +96,10 @@
         "named": true
       },
       {
+        "type": "check",
+        "named": true
+      },
+      {
         "type": "command",
         "named": true
       },
@@ -120,6 +124,22 @@
         "named": true
       }
     ]
+  },
+  {
+    "type": "action",
+    "named": true,
+    "fields": {
+      "text": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "allow",
@@ -369,6 +389,55 @@
     }
   },
   {
+    "type": "check",
+    "named": true,
+    "fields": {
+      "lines": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "check_lines",
+            "named": true
+          }
+        ]
+      },
+      "title": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "check_lines",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "action",
+          "named": true
+        },
+        {
+          "type": "criteria",
+          "named": true
+        },
+        {
+          "type": "look",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "command",
     "named": true,
     "fields": {
@@ -502,6 +571,22 @@
   },
   {
     "type": "confirm",
+    "named": true,
+    "fields": {
+      "text": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "criteria",
     "named": true,
     "fields": {
       "text": {
@@ -812,6 +897,22 @@
           "named": true
         }
       ]
+    }
+  },
+  {
+    "type": "look",
+    "named": true,
+    "fields": {
+      "text": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      }
     }
   },
   {
@@ -1346,6 +1447,10 @@
           "named": true
         },
         {
+          "type": "trust",
+          "named": true
+        },
+        {
           "type": "unattended",
           "named": true
         },
@@ -1467,6 +1572,11 @@
         ]
       }
     }
+  },
+  {
+    "type": "trust",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "unattended",
@@ -1653,6 +1763,10 @@
     "named": false
   },
   {
+    "type": "action",
+    "named": false
+  },
+  {
     "type": "all",
     "named": false
   },
@@ -1689,12 +1803,20 @@
     "named": false
   },
   {
+    "type": "check",
+    "named": false
+  },
+  {
     "type": "comment",
     "named": true,
     "extra": true
   },
   {
     "type": "confirm",
+    "named": false
+  },
+  {
+    "type": "criteria",
     "named": false
   },
   {
@@ -1803,6 +1925,10 @@
   },
   {
     "type": "lines",
+    "named": false
+  },
+  {
+    "type": "look",
     "named": false
   },
   {
@@ -1931,6 +2057,10 @@
   },
   {
     "type": "title",
+    "named": false
+  },
+  {
+    "type": "trust",
     "named": false
   },
   {

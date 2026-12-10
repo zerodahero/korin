@@ -1,0 +1,21 @@
+korin 1
+title "Test the apply flow"
+gates mutating
+
+stage "Seed a job"
+  mutate echo "job-42"
+    capture job = text
+
+stage "Apply as a candidate"
+  check "The job shows in search"
+    action "Search for {job}."
+    look "One result, with the job's title."
+  check "Questions show on apply"
+    action "Open {job}, then click Apply."
+    look "Three questions under the resume upload."
+    criteria "The required question blocks Submit until it has an answer."
+
+stage "Review as the employer"
+  check "The application arrives"
+    action "Open {job} as the employer."
+    look "One new application, with the candidate's answers."

@@ -7,27 +7,27 @@ params: cluster (required), scratch = "<cluster>-rehearsal", db_password (secret
 
 ━━ Stage 1/4 · Identity ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   read-only, no gate; valid --from start
-  aws.identity() as me                                                                           1.1
-    read ❯ aws sts get-caller-identity --output json                                           1.1.1
+  aws.identity() as me                                                                       1.1    
+    read ❯ aws sts get-caller-identity --output json                                         1.1.1  
       → me.account, me.arn
-  confirm "Is <me.account ← 1.1.1> (<me.arn ← 1.1.1>) the right account?"                        1.2
+  confirm "Is <me.account ← 1.1.1> (<me.arn ← 1.1.1>) the right account?"                    1.2    
 
 ━━ Stage 2/4 · Source cluster ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   read-only, no gate; valid --from start
-  rds.cluster({cluster}) as src                                                                  2.1
-    read ❯ aws rds describe-db-clusters --db-cluster-identifier <cluster> --output json        2.1.1
+  rds.cluster({cluster}) as src                                                              2.1    
+    read ❯ aws rds describe-db-clusters --db-cluster-identifier <cluster> --output json      2.1.1  
       → src.status, src.arn, src.version, src.endpoint, src.writer?, src.security_groups [list]
-  assert src.status == "available" else "<cluster> is <src.status ← 2.1.1>, not available."      2.2
+  assert src.status == "available" else "<cluster> is <src.status ← 2.1.1>, not available."  2.2    
 
 ━━ Stage 3/4 · Snapshot ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   mutating, gate; a --from start asks for `src.security_groups`
-  mutate ❯ aws rds create-db-cluster-snapshot \                                                  3.1
+  mutate ❯ aws rds create-db-cluster-snapshot \                                              3.1    
              --db-cluster-identifier <cluster> \
              --db-cluster-snapshot-identifier <scratch>-snap \
              --output json
     → snap_arn
-  rds.await_snapshot({scratch}-snap)                                                             3.2
-    poll every 30s for 7200s                                                                   3.2.1
+  rds.await_snapshot({scratch}-snap)                                                         3.2    
+    poll every 30s for 7200s                                                                 3.2.1  
       read ❯ aws rds describe-db-cluster-snapshots \                                         3.2.1.1
                --db-cluster-snapshot-identifier <scratch>-snap \
                --output json
@@ -37,10 +37,10 @@ params: cluster (required), scratch = "<cluster>-rehearsal", db_password (secret
 
 ━━ Stage 4/4 · Scratch cluster ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
   mutating, gate; a --from start asks for `snap_arn`, `src.security_groups`
-  read ❯ aws rds describe-db-clusters --db-cluster-identifier <scratch> --output json            4.1
+  read ❯ aws rds describe-db-clusters --db-cluster-identifier <scratch> --output json        4.1    
     ? missing
-  when missing                                                                                   4.2
-    mutate ❯ aws rds restore-db-cluster-from-snapshot ... \                                    4.2.1
+  when missing                                                                               4.2    
+    mutate ❯ aws rds restore-db-cluster-from-snapshot ... \                                  4.2.1  
                --snapshot-identifier <snap_arn ← 3.1>
-  each sg in src.security_groups                                                                 4.3
-    read ❯ aws ec2 describe-security-groups --group-ids <sg ← 4.3> --output json               4.3.1
+  each sg in src.security_groups                                                             4.3    
+    read ❯ aws ec2 describe-security-groups --group-ids <sg ← 4.3> --output json             4.3.1  

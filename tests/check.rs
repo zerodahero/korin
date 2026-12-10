@@ -752,3 +752,74 @@ fn env_file_lines_go_in_the_header_or_before_a_stages_steps() {
         ),
     ]));
 }
+
+#[test]
+fn check_steps_stay_out_of_unattended_runs_preflights_and_polls() {
+    insta::assert_snapshot!(check(&[
+        (
+            "main.korin",
+            concat!(
+                "korin 1\ntitle \"t\"\n",
+                "use \"./lib/qa.korin\"\n",
+                "preflight\n",
+                "  check \"in the preflight\"\n",
+                "  qa.look()\n",
+                "stage \"a\"\n",
+                "  poll every 1s for 5s\n",
+                "    read true\n",
+                "    check \"in a poll\"\n",
+                "    qa.look()\n",
+                "    until 1 == 1\n",
+            ),
+        ),
+        ("lib/qa.korin", "define look()\n  check \"in a template\"\n"),
+    ]));
+    insta::assert_snapshot!(wizard(concat!(
+        "unattended allowed\n",
+        "stage \"a\"\n",
+        "  check \"by hand\"\n",
+    )));
+}
+
+#[test]
+fn check_lines_come_once_each_in_order() {
+    insta::assert_snapshot!(wizard(concat!(
+        "stage \"a\"\n",
+        "  check \"title only\"\n",
+        "  check \"all three\"\n",
+        "    action \"do\"\n",
+        "    look \"see\"\n",
+        "    criteria \"pass when\"\n",
+        "  check \"out of order\"\n",
+        "    look \"see\"\n",
+        "    action \"do\"\n",
+        "  check \"twice\"\n",
+        "    look \"see\"\n",
+        "    look \"again\"\n",
+        "  check \"a step under it\"\n",
+        "    read true\n",
+        "  look \"alone\"\n",
+    )));
+}
+
+#[test]
+fn a_guide_may_hold_a_check() {
+    assert_eq!(
+        wizard("mode guide\nstage \"a\"\n  read true\n  check \"see it\"\n    look \"x\"\n"),
+        "ok"
+    );
+}
+
+#[test]
+fn a_value_only_a_check_line_shows_still_blocks_a_start() {
+    let body = concat!(
+        "stage \"seed\"\n",
+        "  mutate echo ada\n",
+        "    capture user = text\n",
+        "stage \"qa\"\n",
+        "  check \"sign in\"\n",
+        "    criteria \"the page greets {user}\"\n",
+    );
+    let out = from(body, "2");
+    assert!(out.contains("user"), "{out}");
+}

@@ -1,0 +1,5 @@
+# Pass the first check, fail the second with a note, then finish: the run exits 3.
+answers = ["y", "y", "p", "x", "the banner never shows", ""]
+snapshots = [3]
+exit = 3
+journal = true

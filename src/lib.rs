@@ -16,4 +16,5 @@ pub mod signals;
 pub mod skip;
 pub mod stdlib;
 pub mod theme;
+pub mod trust;
 pub mod view;

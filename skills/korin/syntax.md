@@ -10,6 +10,7 @@ title "<text>"
 gates all | mutating           # optional; default all
 mode stepwise | guide          # optional; guide: read-only, no gates, a pause per stage
 unattended allowed             # optional; no confirm or interactive allowed then
+trust never                    # optional; `korin trust` refuses the wizard, so every run gates
 allow <program>, ...           # optional; the only programs that may run
 env file "<path>"              # optional, repeatable; a dotenv file env.NAME reads after the
                                # environment; path relative to the .korin file
@@ -44,6 +45,7 @@ A module file holds only `use` and `define`.
 | `script read\|mutate ./x.sh <args>` | Path relative to the `.korin` file. |
 | `interactive <program> <args>` | Hands over the terminal (editors, TUIs). No `timeout`. |
 | `confirm "<question>"` | Asks y/N mid-stage with one key; n, Enter or Esc stops. |
+| `check "<title>"` | A manual test the person marks pass, fail or skip; a fail exits 3 at the end. Optional indented `action "…"`, `look "…"`, `criteria "…"`, in that order. Not in a preflight, a `poll`, or with `unattended allowed`. |
 | `ask [secret] <name> "<prompt>"` | Reads a value; `--param name=...` answers it ahead. |
 | `assert <expr> else "<message>"` | Stops the run when false. |
 | `when <expr>` | Body runs when true. No `else`: write the opposite `when`. |

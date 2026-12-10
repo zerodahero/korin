@@ -189,6 +189,47 @@ A wizard that only reads then asks once:
 `Y` is for a person at the terminal. `--yes` approves every gate, mutating or not, and is
 only for runs without a terminal. The [journal](journal.md) tells them apart.
 
+## Trust: run a routine wizard straight through
+
+A wizard you run often, such as a release, asks the same questions each time. `korin trust`
+lets it run straight through:
+
+```sh
+korin trust publish.korin
+```
+
+From then on, a run of that wizard in a terminal opens its gates and pauses by itself. The
+run log says so in its first lines, and each stage's banner says `approved (trusted)`:
+
+```korin title="trusted.korin"
+--8<-- "docs-site/examples/reference/gates/trusted.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/gates/trusted.html"
+
+Trust skips gates and pauses, and nothing else:
+
+- Every `confirm` and `ask` still asks.
+- A failed stage with a `retry` line still offers `r`, `R` and `q`.
+- In a guide, the pause before an `interactive` step still waits.
+- Without a terminal, trust does nothing: `--yes` and `unattended allowed` still decide.
+
+Trust holds while the wizard stays as it was. korin keeps a hash of the wizard, every module
+it imports, every script a `script` step runs, whether by path or by name on `PATH`, and
+every executable any step runs by path, such as `mutate ./deploy.sh`. A change to any of them
+ends trust, and the run asks at its gates again. One that changes during a run gates its own
+stage. An executable that a `read` or `mutate` step finds by name on `PATH`, such as
+`kubectl`, is not part of the hash.
+
+Trust is yours alone. It lives in your state directory (`$XDG_STATE_HOME/korin`, or
+`~/.local/state/korin`), not in the wizard, so a teammate who runs the same wizard still
+answers its gates. Run one trusted wizard with its gates with `korin run --gates`, and stop
+trusting it with `korin trust --revoke`. An author can forbid trust with a
+[`trust never`](file.md#trust-never) line.
+
+Trust guards against the wizard changing, not against someone who can write files as you:
+they could change the trust store itself.
+
 ## `mode guide`: no gates at all
 
 A wizard with `mode guide` has no gates and shows no preview. It pauses before each stage,
