@@ -144,12 +144,12 @@ fn an_edit_to_the_wizard_or_an_executable_it_hashes_makes_trust_stale() {
             true,
         ),
         (
-            "a tool by path",
+            "an executable by path",
             |d| d.script("look.sh", "echo changed"),
             true,
         ),
         (
-            "a tool on PATH",
+            "an executable on PATH",
             |d| d.script("bin/tool", "echo changed"),
             false,
         ),

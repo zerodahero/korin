@@ -638,7 +638,7 @@ struct Runner<'p> {
     /// open by themselves while each stage's scripts match it.
     trusted: Option<crate::trust::Manifest>,
     /// The marks the operator gave `check` steps.
-    checks: checks::Book,
+    checks: checks::Marks,
     /// The width of each part of the program's step ids, so ids line up in every preview
     /// and in the pane.
     id_columns: render::IdColumns,
@@ -813,7 +813,7 @@ impl<'p> Runner<'p> {
             touched: std::collections::HashSet::new(),
             pins: HashMap::new(),
             trusted,
-            checks: checks::Book::default(),
+            checks: checks::Marks::default(),
             id_columns: render::id_columns(p),
             previewing: Cell::new(false),
             prompt_scripts: RefCell::new(Vec::new()),

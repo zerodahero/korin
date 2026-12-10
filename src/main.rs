@@ -103,7 +103,7 @@ enum Cmd {
         gates: bool,
     },
     /// Run a wizard without gates or pauses from now on, while it, its scripts and the
-    /// programs it runs by path stay as they are. `confirm`, `ask` and checks still ask.
+    /// executables it runs by path stay as they are. `confirm`, `ask` and checks still ask.
     Trust {
         /// The wizard file.
         #[arg(required_unless_present = "list")]
@@ -506,7 +506,7 @@ fn trust(file: Option<&std::path::Path>, revoke: bool, list: bool) -> ExitCode {
     match korin::trust::grant(&program) {
         Ok(()) => {
             println!(
-                "{} is trusted: its gates and pauses open by themselves until it or a program it runs changes",
+                "{} is trusted: its gates and pauses open by themselves until it or an executable it runs changes",
                 korin::render::escape_controls(&program.file.path.display().to_string())
             );
             ExitCode::SUCCESS

@@ -376,7 +376,7 @@ impl Program {
     }
 
     /// The executables trust hashes, each once: every `script` step's, and every other
-    /// command's that names its executable by path. A tool found by name on `PATH`, such as
+    /// command's that names its executable by path. An executable found by name on `PATH`, such as
     /// `kubectl`, is left out.
     pub fn trusted_executables(&self) -> Vec<&Exe> {
         fn walk<'a>(steps: &'a [Step], out: &mut Vec<&'a Exe>) {

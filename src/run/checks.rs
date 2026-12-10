@@ -50,11 +50,11 @@ pub struct Mark {
 
 /// Every mark of a run, in the order the checks were shown.
 #[derive(Debug, Default)]
-pub struct Book {
+pub struct Marks {
     marks: Vec<Mark>,
 }
 
-impl Book {
+impl Marks {
     pub fn marks(&self) -> &[Mark] {
         &self.marks
     }
@@ -265,15 +265,15 @@ mod tests {
 
     #[test]
     fn a_retry_supersedes_only_the_marks_it_replays() {
-        let mut book = Book::default();
-        book.shown(mark("2.1", 2, 0, Some(Outcome::Fail)));
-        book.shown(mark("2.3", 2, 2, Some(Outcome::Pass)));
-        book.shown(mark("1.1", 1, 0, Some(Outcome::Pass)));
-        book.supersede(2, 1);
-        let outcomes: Vec<_> = book.marks().iter().map(|m| m.outcome).collect();
+        let mut marks = Marks::default();
+        marks.shown(mark("2.1", 2, 0, Some(Outcome::Fail)));
+        marks.shown(mark("2.3", 2, 2, Some(Outcome::Pass)));
+        marks.shown(mark("1.1", 1, 0, Some(Outcome::Pass)));
+        marks.supersede(2, 1);
+        let outcomes: Vec<_> = marks.marks().iter().map(|m| m.outcome).collect();
         assert_eq!(outcomes, [Some(Outcome::Fail), None, Some(Outcome::Pass)]);
-        assert!(book.any_failed());
-        book.supersede(2, 0);
-        assert!(!book.any_failed());
+        assert!(marks.any_failed());
+        marks.supersede(2, 0);
+        assert!(!marks.any_failed());
     }
 }

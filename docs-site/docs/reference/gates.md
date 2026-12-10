@@ -216,10 +216,10 @@ Trust skips gates and pauses, and nothing else:
 
 Trust holds while the wizard stays as it was. korin keeps a hash of the wizard, every module
 it imports, every script a `script` step runs, whether by path or by name on `PATH`, and
-every program any step runs by path, such as `mutate ./deploy.sh`. A change to any of them
+every executable any step runs by path, such as `mutate ./deploy.sh`. A change to any of them
 ends trust, and the run asks at its gates again. One that changes during a run gates its own
-stage. A tool that a `read` or `mutate` step finds by name on `PATH`, such as `kubectl`, is
-not part of the hash.
+stage. An executable that a `read` or `mutate` step finds by name on `PATH`, such as
+`kubectl`, is not part of the hash.
 
 Trust is yours alone. It lives in your state directory (`$XDG_STATE_HOME/korin`, or
 `~/.local/state/korin`), not in the wizard, so a teammate who runs the same wizard still

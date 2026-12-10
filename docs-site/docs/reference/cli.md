@@ -260,7 +260,7 @@ guide's pause, and whether a run can start there with `--from`. See [Gates](gate
 ```
 
 `korin trust <file>` lets the wizard run without its gates and pauses, in a terminal, until
-the wizard, a module it imports, a script it runs, or a program it runs by path changes. `confirm`, `ask` and retry
+the wizard, a module it imports, a script it runs, or an executable it runs by path changes. `confirm`, `ask` and retry
 prompts still ask. See [Trust](gates.md#trust-run-a-routine-wizard-straight-through).
 
 ```sh

@@ -96,5 +96,5 @@ A run without a terminal needs `unattended allowed` in the wizard and `--yes` on
 line; use that only when the person asks for an unattended run, such as a CI job.
 
 The person may later run `korin trust <file>` so a routine wizard opens its own gates; a
-change to the wizard, its scripts, or a program it runs by path ends that. Never run `korin trust` yourself. Add
+change to the wizard, its scripts, or an executable it runs by path ends that. Never run `korin trust` yourself. Add
 `trust never` to a wizard whose changes are hard to undo, such as a rollback.
