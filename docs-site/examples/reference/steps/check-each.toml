@@ -1,0 +1,3 @@
+# Fail Safari, then mark it again as a pass from the checks list.
+answers = ["y", "p", "x", "", "b", "2", "p", ""]
+snapshots = [6]

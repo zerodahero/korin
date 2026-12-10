@@ -1,0 +1,23 @@
+<pre class="k-term"><code><span class="k-border">╭─</span> <span class="k-blue k-bold">korin</span> <span class="k-border">─</span> <span class="k-bold">Try the apply form</span> <span class="k-border">─</span> <span class="k-cyan">~/project</span> <span class="k-border">─</span> <span class="k-fg-dim">2 stages</span>
+<span class="k-border">╰─</span><span class="k-blue k-bold">❯</span> korin run check.korin
+
+<span class="k-border">━━</span> <span class="k-fg-dim">1/2</span> <span class="k-bold">Seed a job</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+<span class="k-green k-bold">$</span> <span class="k-bold">echo</span> job-42
+  job-42
+    <span class="k-border">→</span> <span class="k-teal">job</span> <span class="k-border">=</span> <span class="k-cyan">job-42</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 1 command · 0s</span>
+
+<span class="k-border">━━</span> <span class="k-fg-dim">2/2</span> <span class="k-bold">Test the form</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
+  <span class="k-green k-bold">✓</span> <span class="k-bold">check 2.1 pass: Questions show on apply</span>
+  <span class="k-red k-bold">✗</span> <span class="k-bold">check 2.2 fail: Submit sends the form — the banner never shows</span>
+  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 2 done · 0s</span>
+
+<span class="k-comment">── checks failed · 2s · exit 3 ─────────────────────────────────────────────────</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">1/2 Seed a job</span>  <span class="k-comment">0s</span>
+ <span class="k-green k-bold">✓</span> <span class="k-fg-dim">2/2 Test the form</span>  <span class="k-comment">1s</span>
+
+checks: 1 pass · 1 fail
+
+<span class="k-red k-bold">✗</span> <span class="k-bold">Try the apply form completed, with failed checks</span>
+  <span class="k-fg-dim">journal: ./.korin/runs/20260115T100000Z-try-the-apply-form</span>
+  report: ./.korin/runs/20260115T100000Z-try-the-apply-form/report.md</code></pre>

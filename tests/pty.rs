@@ -3180,17 +3180,6 @@ fn trust_wizard(dir: &Path) {
     );
 }
 
-fn journal_events(dir: &Path) -> String {
-    let runs = dir.join(".korin/runs");
-    let run = std::fs::read_dir(&runs)
-        .unwrap()
-        .next()
-        .unwrap()
-        .unwrap()
-        .path();
-    std::fs::read_to_string(run.join("events.jsonl")).unwrap()
-}
-
 #[test]
 fn a_trusted_wizard_opens_its_gates_but_still_asks_a_confirm() {
     let dir = setup(
@@ -3205,7 +3194,7 @@ fn a_trusted_wizard_opens_its_gates_but_still_asks_a_confirm() {
     assert!(s.text().contains("approved (trusted)"), "{}", s.text());
     s.answer("y");
     assert_eq!(s.wait(), 0, "{}", s.text());
-    let events = journal_events(dir.path());
+    let events = events(dir.path());
     assert!(events.contains(r#""reason":"trusted""#), "{events}");
 }
 
@@ -3267,7 +3256,7 @@ fn gates_flag_and_all_reads_still_gate_a_mutation() {
     s.wait_for("Run stage 2?");
     s.answer("y");
     assert_eq!(s.wait(), 0, "{}", s.text());
-    let events = journal_events(dir.path());
+    let events = events(dir.path());
     assert!(!events.contains("trusted"), "{events}");
 }
 
@@ -3296,4 +3285,284 @@ fn a_trusted_guide_still_pauses_before_an_interactive_step() {
     assert!(s.text().contains("continued (trusted)"), "{}", s.text());
     s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+fn report_of(dir: &Path) -> String {
+    let runs = dir.join(".korin/runs");
+    let run = std::fs::read_dir(runs)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    std::fs::read_to_string(run.join("report.md")).unwrap()
+}
+
+const CHECKS: &str = concat!(
+    "stage \"qa\"\n",
+    "  check \"first\"\n",
+    "    look \"the page\"\n",
+    "  check \"second\"\n",
+    "  check \"third\"\n",
+);
+
+/// Fails the check on screen with an empty note.
+fn fail_check(s: &mut Session) {
+    key(s, "x");
+    s.wait_for("note (Enter for none):");
+    s.answer("");
+}
+
+#[test]
+fn checks_take_pass_fail_with_a_note_and_skip_then_b_marks_one_again() {
+    let dir = setup(CHECKS, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first [p pass · x fail · - skip · n note");
+    assert!(s.text().contains("the page"), "{}", s.text());
+    key(&mut s, "p");
+    s.wait_for("Check 1.2: second");
+    key(&mut s, "x");
+    s.wait_for("note (Enter for none):");
+    s.answer("it hangs");
+    s.wait_for("Check 1.3: third");
+    key(&mut s, "-");
+    s.wait_for("checks: 1 pass · 1 fail · 1 skip");
+    s.wait_for("b checks");
+    key(&mut s, "b");
+    s.wait_for("number to mark again");
+    s.answer("2");
+    s.wait_for("1.2: p pass");
+    key(&mut s, "p");
+    s.wait_for_nth("b checks", 2);
+    s.answer("");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let text = s.text();
+    assert!(
+        text.contains("✗ check 1.2 fail: second — it hangs"),
+        "{text}"
+    );
+    assert!(text.contains("↺ check 1.2 fail → pass"), "{text}");
+    assert!(text.contains("checks: 2 pass · 1 skip"), "{text}");
+    let report = report_of(dir.path());
+    assert!(report.contains("## Checks"), "{report}");
+    assert!(
+        report.contains("| 1.2 | second | pass | it hangs |"),
+        "{report}"
+    );
+    assert!(report.contains("| 1.3 | third | skip |  |"), "{report}");
+    assert!(events(dir.path()).contains("check_remark"));
+}
+
+#[test]
+fn a_failed_check_exits_3_and_neither_trust_nor_y_answers_one() {
+    let dir = setup(
+        "param token secret\nstage \"qa\"\n  read true\n  check \"first\"\n",
+        &[],
+    );
+    trust_wizard(dir.path());
+    let mut s = start_with_env(
+        dir.path(),
+        &["run", "w.korin"],
+        &[("KORIN_SECRET_TOKEN", PathBuf::from("S3|CRET"))],
+    );
+    s.wait_for("Check 1.2: first");
+    assert!(s.text().contains("approved (trusted)"), "{}", s.text());
+    // `Y` is not an answer at a check.
+    key(&mut s, "Y");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!s.text().contains("check 1.2 pass"), "{}", s.text());
+    key(&mut s, "x");
+    s.wait_for("note (Enter for none):");
+    s.answer("saw S3|CRET | twice");
+    s.wait_for("b checks");
+    s.answer("");
+    assert_eq!(s.wait(), 3, "{}", s.text());
+    let text = s.text();
+    assert!(text.contains("checks failed · "), "{text}");
+    assert!(text.contains("report: "), "{text}");
+    // The terminal shows the note as typed, but the run log line is redacted.
+    assert!(text.contains("— saw «secret:token» | twice"), "{text}");
+    let report = report_of(dir.path());
+    assert!(
+        !report.contains("S3|CRET") && !report.contains("S3\\|CRET"),
+        "{report}"
+    );
+    assert!(report.contains("| fail |"), "{report}");
+    assert!(report.contains("\\| twice"), "{report}");
+    assert!(!events(dir.path()).contains("S3|CRET"));
+}
+
+#[test]
+fn a_check_left_unmarked_is_not_reached() {
+    let dir = setup(CHECKS, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    key(&mut s, "\x03");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+    let report = report_of(dir.path());
+    assert!(report.contains("| 1.1 | first | not reached |"), "{report}");
+    assert!(report.contains("| 1.3 | third | not reached |"), "{report}");
+
+    // `s` at a check skips the rest of the stage; the check stays unmarked.
+    let dir = setup(CHECKS, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    key(&mut s, "p");
+    s.wait_for("Check 1.2: second");
+    key(&mut s, "s");
+    s.wait_for("the rest of stage 1 was skipped");
+    s.wait_for("b checks");
+    s.answer("");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let report = report_of(dir.path());
+    assert!(
+        report.contains("| 1.2 | second | not reached |"),
+        "{report}"
+    );
+}
+
+#[test]
+fn each_occurrence_of_a_check_keeps_its_own_mark() {
+    let dir = setup(
+        "stage \"qa\"\n  each n in [\"a\", \"b\"]\n    check \"item {n}\"\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1.1[0]: item a");
+    key(&mut s, "p");
+    s.wait_for("Check 1.1.1[1]: item b");
+    fail_check(&mut s);
+    s.wait_for("b checks");
+    key(&mut s, "b");
+    s.wait_for("number to mark again");
+    s.answer("1");
+    s.wait_for("1.1.1[0]: p pass");
+    key(&mut s, "-");
+    s.wait_for_nth("b checks", 2);
+    s.answer("");
+    assert_eq!(s.wait(), 3, "{}", s.text());
+    assert!(s.text().contains("checks: 1 fail · 1 skip"), "{}", s.text());
+    let report = report_of(dir.path());
+    assert!(report.contains("| 1.1.1[0] | item a | skip |"), "{report}");
+    assert!(report.contains("| 1.1.1[1] | item b | fail |"), "{report}");
+}
+
+/// A stage whose command fails once, then passes, after a check.
+const RETRY_CHECK: &str = "stage \"qa\"\n  retry\n  check \"first\"\n  read flaky\n";
+const FLAKY: (&str, &str) = (
+    "flaky",
+    "test -f \"$PWD/ran\" || { touch \"$PWD/ran\"; exit 1; }",
+);
+
+#[test]
+fn a_retry_from_the_failed_step_keeps_the_earlier_mark() {
+    let dir = setup(RETRY_CHECK, &[FLAKY]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    fail_check(&mut s);
+    s.wait_for("r retry from 1.2");
+    key(&mut s, "r");
+    s.wait_for("b checks");
+    s.answer("");
+    assert_eq!(s.wait(), 3, "{}", s.text());
+    assert!(report_of(dir.path()).contains("| 1.1 | first | fail |"));
+
+    // `R` replays the whole stage, so the check asks again and its new mark counts.
+    let dir = setup(RETRY_CHECK, &[FLAKY]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    fail_check(&mut s);
+    s.wait_for("r retry from 1.2");
+    key(&mut s, "R");
+    s.wait_for_nth("Check 1.1: first", 2);
+    key(&mut s, "p");
+    s.wait_for("b checks");
+    s.answer("");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(report_of(dir.path()).contains("| 1.1 | first | pass |"));
+}
+
+#[test]
+fn a_failure_after_a_failed_check_exits_1_with_the_table_written() {
+    let dir = setup("stage \"qa\"\n  check \"first\"\n  read false\n", &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    fail_check(&mut s);
+    assert_eq!(s.wait(), 1, "{}", s.text());
+    assert!(report_of(dir.path()).contains("| 1.1 | first | fail |"));
+}
+
+#[test]
+fn skip_ends_after_a_failed_check_exits_3() {
+    let dir = setup(
+        "stage \"qa\"\n  check \"first\"\nstage \"after\"\n  skip ends\n  read true\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    fail_check(&mut s);
+    s.wait_for("Run stage 2?");
+    key(&mut s, "s");
+    s.wait_for("End now?");
+    s.answer("y");
+    assert_eq!(s.wait(), 3, "{}", s.text());
+    assert!(s.text().contains("✗ t ended"), "{}", s.text());
+}
+
+#[test]
+fn the_skip_dialog_from_a_check_can_be_cancelled_or_take_dependents() {
+    let wizard = concat!(
+        "stage \"qa\"\n",
+        "  check \"first\"\n",
+        "  read echo hi\n",
+        "    capture said = text\n",
+        "stage \"after\"\n",
+        "  read echo {said}\n",
+    );
+    // Cancelling the dialog returns to the check, which still waits for its mark.
+    let dir = setup(wizard, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    key(&mut s, "s");
+    s.wait_for("also skips:");
+    s.answer("");
+    s.wait_for_nth("Check 1.1: first", 2);
+    key(&mut s, "p");
+    s.wait_for("Run stage 2?");
+    s.answer("y");
+    s.wait_for("b checks");
+    s.answer("");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(report_of(dir.path()).contains("| 1.1 | first | pass |"));
+
+    // Accepting it skips the stage that reads the value too; the check is not reached.
+    let dir = setup(wizard, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first");
+    key(&mut s, "s");
+    s.wait_for("a skip all");
+    key(&mut s, "a");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(report_of(dir.path()).contains("| 1.1 | first | not reached |"));
+    assert!(!s.text().contains("$ echo hi"), "{}", s.text());
 }

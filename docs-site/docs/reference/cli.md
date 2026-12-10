@@ -164,9 +164,12 @@ stops the run there: give the value with `--set`, or skip that stage too.
 |---|---|
 | 0 | The run completed, or ended early because a `skip ends` stage was skipped. |
 | 1 | The run stopped: a gate was declined, a command failed or timed out, an `assert` was false, a poll ran out of time, or korin could not start the run. |
+| 3 | The run completed, or ended early, and a [`check`](steps.md#check) failed. |
 | 130 | The run was cancelled: Ctrl-C, or korin received `SIGTERM` or `SIGHUP`. |
 
-When a run stops, korin prints why, the step, and the journal path.
+When a run stops, korin prints why, the step, and the journal path. A cancel wins over a
+failure, and a failure wins over a failed check: a run that fails after a failed check exits
+1.
 
 ### Pick a start
 
@@ -179,7 +182,9 @@ no preflight, and no journal.
 ```
 
 Under the list, korin names the values a run that starts there may ask for: the ones that
-earlier stages would have made. A value you give with `--set` or `--param` is left out.
+earlier stages would have made. A value you give with `--set` or `--param` is left out. In a
+wizard with [`check`](steps.md#check) steps, each row also says how many checks the stage
+holds.
 
 --8<-- "docs-site/docs/generated/transcripts/reference/cli/pick.prompt-2.html"
 

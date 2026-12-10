@@ -30,6 +30,11 @@ stage "two"
   ask secret pin "PIN?"
   assert (a or b) and not c > -1.5 else "no"
   confirm "go on?"
+  check "it shows"
+    action "open it"
+    look "the banner"
+    criteria "it is green"
+  check "title only"
 
 ----------------------------------------
 
@@ -122,6 +127,17 @@ stage "two"
               (number))))
         (string))
       (confirm
+        (string))
+      (check
+        (string)
+        (check_lines
+          (action
+            (string))
+          (look
+            (string))
+          (criteria
+            (string))))
+      (check
         (string)))))
 
 ========================================

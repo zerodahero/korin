@@ -10,6 +10,7 @@ bodies are indented under it.
 | [`script read\|mutate <path> <args>`](#script) | Runs a helper program that ships beside the wizard. |
 | [`interactive <argv>`](#interactive) | Hands the terminal to a program, such as an editor, until it exits. |
 | [`confirm "<text>"`](#confirm) | Asks a yes/no question in the middle of a stage. |
+| [`check "<title>"`](#check) | Asks the person to test something by hand, and records pass, fail or skip. |
 | [`ask [secret] <name> "<prompt>"`](#ask) | Reads a value from the person running the wizard. |
 | [`assert <expr> else "<message>"`](#assert) | Stops the wizard if the expression is false. |
 | [`when <expr>`](#when) | Runs its body only if the expression is true. |
@@ -123,6 +124,61 @@ The run:
 
 The question shows values found so far, and lists the steps that will run next. Any answer
 but `y` or `yes` stops the wizard, and nothing after the `confirm` runs.
+
+## `check`
+
+`check` asks the person running the wizard to test something by hand, such as a page in a
+browser, and records what they found. Three optional lines go under it, in this order:
+
+- `action`: what to do.
+- `look`: what to look for.
+- `criteria`: what counts as a pass.
+
+```korin title="check.korin"
+--8<-- "docs-site/examples/reference/steps/check.korin"
+```
+
+At the check, the pane shows its lines, with the values found so far:
+
+--8<-- "docs-site/docs/generated/transcripts/reference/steps/check.prompt-3.html"
+
+One key marks it:
+
+| Key | Mark |
+|---|---|
+| `p` | pass |
+| `x` | fail. A note box opens; Enter alone leaves the note empty. |
+| `-` | skip |
+| `n` | Write a note first, then mark the check. |
+| `b` | Open the checks list, to mark an earlier check again. |
+| `s` | Skip the rest of the stage, as at a `confirm`. The check stays unmarked. |
+
+`Y`, `--yes` and [trust](gates.md#trust-run-a-routine-wizard-straight-through) never answer
+a check. A failed check does not stop the run. When the run reaches its end, it exits 3, and
+the run log names the [report](journal.md#checks), which lists every check:
+
+--8<-- "docs-site/docs/generated/transcripts/reference/steps/check.html"
+
+A check inside `each` asks once per item, and each answer is kept apart. Its id ends in the
+item's index, such as `1.1.1[1]`. Here Safari failed, and `b` at the end of the run marked
+it again as a pass:
+
+```korin title="check-each.korin"
+--8<-- "docs-site/examples/reference/steps/check-each.korin"
+```
+
+--8<-- "docs-site/docs/generated/transcripts/reference/steps/check-each.prompt-6.html"
+
+--8<-- "docs-site/docs/generated/transcripts/reference/steps/check-each.html"
+
+`b` changes a mark and its note only. No command runs again; to run them again, start a new
+run with [`--from`](cli.md#korin-run). After the last stage, a run with marked checks waits
+once more, so `b` can still change a mark; Enter finishes.
+
+A check is not a change, so it never makes its stage mutating. `korin check` rejects a check
+in the preflight, in a `poll`, and in a wizard with `unattended allowed`. A guide may hold
+checks. When a `retry` runs a stage again, the checks it runs again lose their marks until
+they are marked again; checks before the step it retries from keep theirs.
 
 ## `ask`
 

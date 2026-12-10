@@ -48,8 +48,31 @@ pub fn may_ask(program: &Program, stage: usize, given: &[&str]) -> Vec<String> {
 fn lines(program: &Program, at: usize, given: &[&str], theme: Theme) -> Vec<String> {
     let mut out = Vec::new();
     let width = program.stages.len().to_string().len();
-    for stage in &program.stages {
-        let row = format!("{:>width$}  {}", stage.number, stage.title);
+    // A column of check counts, when the wizard has checks: where its QA steps are.
+    let counts: Vec<usize> = program.stages.iter().map(super::checks::count).collect();
+    let titles = program
+        .stages
+        .iter()
+        .map(|s| s.title.chars().count())
+        .max()
+        .unwrap_or(0);
+    for (stage, checks) in program.stages.iter().zip(&counts) {
+        let count = match (counts.iter().any(|n| *n > 0), checks) {
+            (false, _) | (true, 0) => String::new(),
+            (true, 1) => "  1 check".to_string(),
+            (true, n) => format!("  {n} checks"),
+        };
+        let pad = titles - stage.title.chars().count();
+        let row = format!(
+            "{:>width$}  {}{}",
+            stage.number,
+            stage.title,
+            if count.is_empty() {
+                String::new()
+            } else {
+                format!("{}{count}", " ".repeat(pad))
+            }
+        );
         if stage.number == at {
             out.push(theme.lines(&format!("❯ {row}")));
         } else {

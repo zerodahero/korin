@@ -464,6 +464,31 @@ step (`R`). Only a stage with a `retry` line offers it. Code: `ir::Stage::retry`
 - UI label: retry
 - Avoid: rerun, resume (resume is `--from`)
 
+### Check
+
+A step that asks the operator to test something by hand and mark it. It holds a title and
+optional `action`, `look` and `criteria` lines. Code: `ir::Check`, `StepKind::Check`.
+
+- UI label: `? Check <id>: <title>`
+- Avoid: test step, QA step, assertion (an `assert` is checked by korin, a check by a person)
+
+### Check outcome
+
+The mark an operator gives a check: pass, fail or skip. A check without one at the end of a
+run is not reached. Each occurrence of a check, such as one per `each` item, has its own.
+Code: `run::checks::Outcome`, `run::checks::Mark`.
+
+- UI label: pass, fail, skip, not reached
+- Avoid: result, status, verdict
+
+### Checks list
+
+The list `b` opens at a check or at the end of a run, to mark an earlier check again or edit
+its note. Commands never run again from it. Code: `Runner::checks_list`.
+
+- UI label: `checks:`
+- Avoid: history, review screen
+
 ### Trust
 
 A user's choice, made with `korin trust`, to let a wizard open its own gates and pauses in a

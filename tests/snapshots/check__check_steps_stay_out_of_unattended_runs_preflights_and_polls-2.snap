@@ -1,0 +1,6 @@
+---
+source: tests/check.rs
+assertion_line: 777
+expression: "wizard(concat!(\"unattended allowed\\n\", \"stage \\\"a\\\"\\n\",\n\"  check \\\"by hand\\\"\\n\",))"
+---
+error main.korin:5:3: unattended: `check` cannot run unattended

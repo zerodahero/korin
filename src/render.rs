@@ -857,6 +857,14 @@ pub fn step_lines(
                     .map(StepLine::detail),
             );
         }
+        StepKind::Check(check) => out.push(StepLine::step(
+            format!(
+                "{pad}check \"{}\"",
+                shown_text(values, interpolated(program, &check.title, values, false))
+            ),
+            id,
+            true,
+        )),
         StepKind::Confirm(text) => out.push(StepLine::step(
             format!(
                 "{pad}confirm \"{}\"",

@@ -32,6 +32,7 @@ nav = [
     "guides/resume.md",
     "guides/handoff.md",
     "guides/walkthroughs.md",
+    "guides/test-plans.md",
     "guides/agents.md",
     "guides/editors.md",
   ] },

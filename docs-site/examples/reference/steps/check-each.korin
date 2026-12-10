@@ -1,0 +1,7 @@
+korin 1
+title "Smoke test the sign-in page"
+
+stage "Sign in"
+  each browser in ["Firefox", "Safari"]
+    check "The page loads in {browser}"
+      look "The header and the sign-in button."

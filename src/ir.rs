@@ -135,6 +135,8 @@ pub struct Step {
 pub enum StepKind {
     Command(Command),
     Confirm(Interpolated),
+    /// A manual check, marked by the operator.
+    Check(Check),
     Ask {
         sym: Sym,
         secret: bool,
@@ -170,6 +172,15 @@ pub enum StepKind {
         alias: Option<String>,
         body: Vec<Step>,
     },
+}
+
+/// A `check` step's text, each part shown to the operator before they mark it.
+#[derive(Debug, Clone)]
+pub struct Check {
+    pub title: Interpolated,
+    pub action: Option<Interpolated>,
+    pub look: Option<Interpolated>,
+    pub criteria: Option<Interpolated>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

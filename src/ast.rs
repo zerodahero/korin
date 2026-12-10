@@ -185,6 +185,8 @@ pub enum Step {
         text: Interpolated,
         span: Span,
     },
+    /// A manual check: the operator marks it pass, fail or skip.
+    Check(Check),
     Ask {
         name: Ident,
         secret: bool,
@@ -222,6 +224,7 @@ impl Step {
             Step::Command(c) => c.span,
             Step::Poll(p) => p.span,
             Step::Call(c) => c.span,
+            Step::Check(c) => c.span,
             Step::Confirm { span, .. }
             | Step::Ask { span, .. }
             | Step::Assert { span, .. }
@@ -230,6 +233,16 @@ impl Step {
             | Step::Say { span, .. } => *span,
         }
     }
+}
+
+/// A `check` step: a title, then what to do, what to look for, and what counts as a pass.
+#[derive(Debug, Clone)]
+pub struct Check {
+    pub title: Interpolated,
+    pub action: Option<Interpolated>,
+    pub look: Option<Interpolated>,
+    pub criteria: Option<Interpolated>,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

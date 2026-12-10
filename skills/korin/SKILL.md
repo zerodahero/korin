@@ -64,6 +64,9 @@ safe to approve and safe to run again:
   name only values from earlier stages.
 - **`confirm` only after a read found something to check**, partway through a stage. Never
   open a stage with `confirm`: its gate has just asked, and `korin check` warns.
+- **A manual test plan is checks after a gated setup stage.** Seed data in stage 1, never
+  in the preflight, then one `check` per thing the person tests by hand, with `action`,
+  `look` and `criteria` lines. The report's Checks table holds the marks and notes.
 - **`record` each change**, with its values, so the run's report says what changed.
 - **Prefer `param` for inputs known at the start.** A run that starts with `--from` past an
   `ask` must be given its answer again.

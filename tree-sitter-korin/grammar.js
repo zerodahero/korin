@@ -165,6 +165,7 @@ module.exports = grammar({
     _step: $ => choice(
       $.command,
       $.confirm,
+      $.check,
       $.ask,
       $.assert,
       $.when,
@@ -185,6 +186,21 @@ module.exports = grammar({
     options: $ => seq($._indent, repeat1($._option), $._dedent),
 
     confirm: $ => seq('confirm', field('text', $.string), $._newline),
+
+    check: $ => seq(
+      'check',
+      field('title', $.string),
+      $._newline,
+      optional(field('lines', $.check_lines)),
+    ),
+
+    check_lines: $ => seq($._indent, repeat1(choice($.action, $.look, $.criteria)), $._dedent),
+
+    action: $ => seq('action', field('text', $.string), $._newline),
+
+    look: $ => seq('look', field('text', $.string), $._newline),
+
+    criteria: $ => seq('criteria', field('text', $.string), $._newline),
 
     ask: $ => seq(
       'ask',

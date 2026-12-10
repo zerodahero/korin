@@ -22,7 +22,7 @@ from pygments.token import (
 # Words that start a line, or appear inside one, with a fixed meaning.
 KEYWORDS = (
     "korin title gates mode unattended allowed trust allow use as param required secret preflight stage skip retry gate never ends also define "
-    "exports confirm ask assert else when each in poll every for until fail note warn record "
+    "exports confirm check action look criteria ask assert else when each in poll every for until fail note warn record "
     "capture expect env timeout output markdown and or not exists exit signal stdout stderr missing on file "
     "all mutating stepwise guide text lines list json"
 ).split()
