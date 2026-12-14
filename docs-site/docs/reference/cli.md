@@ -82,13 +82,26 @@ then the step count, then the stage's title.
 Gates, `confirm`, pauses and dialogs show in the plan pane, in the same place, and are
 erased once you answer, so the run log keeps one line for each.
 
-Every prompt in the pane sits in a box, so a glance finds it under the run log:
+Every prompt in the pane sits in a box, so a glance finds it under the run log. Its hint
+names the answers, and `? keys` for the rest:
+
+```text
+╭──────────────────────────────────╮
+│ ? Run stage 2? [y/N · ? keys]    │
+╰──────────────────────────────────╯
+```
+
+Press `?` to see every key the prompt takes, and again to see only the answers. The choice
+holds for the rest of the run:
 
 ```text
 ╭────────────────────────────────────────────────────────────────────────────╮
 │ ? Run stage 2? [y/N · Y all reads · s skip · v values · f full · l legend] │
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
+
+When the prompt's content is taller than the terminal, the hint also names `↑↓ scroll`. A
+prompt that takes no keys beyond its answers has no `? keys`.
 
 Set `icons nerd` in your [config file](config.md) to mark the pane and the progress line
 with Nerd Font glyphs.

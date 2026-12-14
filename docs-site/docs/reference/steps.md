@@ -152,6 +152,7 @@ One key marks it:
 | `n` | Write a note first, then mark the check. |
 | `b` | Open the checks list, to mark an earlier check again. |
 | `s` | Skip the rest of the stage, as at a `confirm`. The check stays unmarked. |
+| `?` | Show every key in the hint: `b`, `s` and the view keys too. |
 
 `Y`, `--yes` and [trust](gates.md#trust-run-a-routine-wizard-straight-through) never answer
 a check. A failed check does not stop the run. When the run reaches its end, it exits 3, and

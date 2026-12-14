@@ -30,7 +30,8 @@ The run, with stage 2 declined:
 
 ## Answering a gate
 
-One key answers a gate or a `confirm`; there is no need to press Enter.
+One key answers a gate or a `confirm`; there is no need to press Enter. The hint names the
+answers, as `[y/N · ? keys]`; press `?` to see every key below.
 
 - `y` approves.
 - `Y` approves, and stops asking at stages that only read. See
@@ -47,6 +48,8 @@ One key answers a gate or a `confirm`; there is no need to press Enter.
   again. See [Compact view](cli.md#compact-view).
 - `↑` and `↓`, or `k` and `j`, scroll a preview taller than the terminal, half a page at a
   time.
+- `?` shows every key in the hint, and asks again. Press it again to see only the answers.
+  With `--require-enter`, a `?` line does the same, and never counts as no.
 - Any other key, such as an arrow key, is ignored.
 
 Keys typed before the question appears, or in the first quarter second after it, are

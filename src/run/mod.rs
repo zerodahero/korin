@@ -355,6 +355,8 @@ enum Key {
     Note,
     /// `b`: open the checks list to mark an earlier check again.
     Checks,
+    /// `?`: show every key the prompt takes, or only its answers again.
+    Help,
 }
 
 impl Key {
@@ -376,6 +378,7 @@ impl Key {
             Key::Fail => "x",
             Key::SkipCheck => "-",
             Key::Checks => "b",
+            Key::Help => "?",
         }
     }
 }
@@ -407,8 +410,41 @@ struct Keys {
 }
 
 impl Keys {
-    /// The hint after the question, such as `y/N · f full`, or after a pause.
-    fn hint(self, style: &Style<'_, '_>, view: View) -> String {
+    /// Whether the prompt takes keys beyond its answers and scrolling, which the short hint
+    /// leaves to `?`.
+    fn hidden(self) -> bool {
+        self.skip
+            || self.view
+            || self.legend
+            || self.values
+            || self.open
+            || self.reads
+            || self.checks
+    }
+
+    /// The hint after the question or the pause. The short hint names the answers, `↑↓
+    /// scroll` when the content overflows, and `? keys`, as `y/N · ? keys`. `expanded`
+    /// names every key, as `y/N · s skip · f full`.
+    fn hint(self, style: &Style<'_, '_>, view: View, expanded: bool) -> String {
+        if expanded || !self.hidden() {
+            return self.full_hint(style, view);
+        }
+        let mut parts = Vec::new();
+        if matches!(style, Style::Question(_)) {
+            parts.push("y/N");
+        }
+        if self.check {
+            parts.push("p pass · x fail · - skip · n note");
+        }
+        if self.scroll {
+            parts.push("↑↓ scroll");
+        }
+        parts.push("? keys");
+        parts.join(" · ")
+    }
+
+    /// Every key the prompt takes.
+    fn full_hint(self, style: &Style<'_, '_>, view: View) -> String {
         let mut parts = Vec::new();
         if matches!(style, Style::Question(_)) {
             parts.push("y/N".to_string());
@@ -461,6 +497,7 @@ impl Keys {
             [b'-', ..] if self.check => Some(Key::SkipCheck),
             [b'n' | b'N', ..] if self.check => Some(Key::Note),
             [b'b' | b'B', ..] if self.checks => Some(Key::Checks),
+            [b'?', ..] if self.hidden() => Some(Key::Help),
             [0x1b, b'[' | b'O', b'A', ..] | [b'k' | b'K', ..] if self.scroll => Some(Key::Up),
             [0x1b, b'[' | b'O', b'B', ..] | [b'j' | b'J', ..] if self.scroll => Some(Key::Down),
             _ => None,
@@ -480,6 +517,8 @@ impl Keys {
             "-" if self.check => Some(Key::SkipCheck),
             "n" | "N" if self.check => Some(Key::Note),
             "b" | "B" if self.checks => Some(Key::Checks),
+            // A `?` line asks again even with no hidden keys, so it never counts as No.
+            "?" => Some(Key::Help),
             "k" | "K" if self.scroll => Some(Key::Up),
             "j" | "J" if self.scroll => Some(Key::Down),
             _ => None,
@@ -592,6 +631,8 @@ struct Runner<'p> {
     named: Vec<(Sym, String)>,
     /// Whether the compact view shows its legend: `<name> = <path>` lines. `l` switches it.
     legend: Cell<bool>,
+    /// Whether prompt hints name every key; `?` switches it for the rest of the run.
+    hints_full: Cell<bool>,
     /// While a preview draws, the prefix labels it shows, for the legend under it.
     legend_used: RefCell<Option<Vec<String>>>,
     /// The secret variables a `$` line has already explained, each named once per run.
@@ -800,6 +841,7 @@ impl<'p> Runner<'p> {
             view: Cell::new(if tty { view } else { View::Full }),
             named: Vec::new(),
             legend: Cell::new(legend),
+            hints_full: Cell::new(false),
             legend_used: RefCell::new(None),
             announced_vars: HashSet::new(),
             records: Vec::new(),
@@ -2732,7 +2774,7 @@ impl<'p> Runner<'p> {
                 scroll: self.pane_below.get().is_some(),
                 ..keys
             };
-            let hint = keys.hint(style, self.view.get());
+            let hint = keys.hint(style, self.view.get(), self.hints_full.get());
             let prompt = match style {
                 Style::Question(question) | Style::Check(question) => {
                     self.opts.theme.question(&question(self), &hint)
@@ -2790,9 +2832,13 @@ impl<'p> Runner<'p> {
                 Some(key)
             };
             match key {
-                Some(toggle @ (Key::ToggleView | Key::ToggleLegend | Key::Up | Key::Down)) => {
+                Some(
+                    toggle
+                    @ (Key::ToggleView | Key::ToggleLegend | Key::Help | Key::Up | Key::Down),
+                ) => {
                     match toggle {
                         Key::ToggleView => self.view.set(self.view.get().toggled()),
+                        Key::Help => self.hints_full.set(!self.hints_full.get()),
                         Key::ToggleLegend => self.legend.set(!self.legend.get()),
                         // Half a page a key: each new prompt ignores keys for a moment, so
                         // a line a key would be slow.
@@ -6406,6 +6452,67 @@ fn captured_lines(captured: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_hint_names_the_answers_and_question_mark() {
+        let gate = Keys {
+            view: true,
+            legend: true,
+            values: true,
+            skip: true,
+            reads: true,
+            ..Keys::default()
+        };
+        let ask = |r: &Runner<'_>| -> String {
+            let _ = r;
+            String::new()
+        };
+        let question = Style::Question(&ask);
+        assert_eq!(gate.hint(&question, View::Compact, false), "y/N · ? keys");
+        assert_eq!(
+            gate.hint(&question, View::Compact, true),
+            "y/N · Y all reads · s skip · v values · f full · l legend"
+        );
+        let scrolling = Keys {
+            scroll: true,
+            ..gate
+        };
+        assert_eq!(
+            scrolling.hint(&question, View::Compact, false),
+            "y/N · ↑↓ scroll · ? keys"
+        );
+        let check = Keys {
+            check: true,
+            ..gate
+        };
+        assert_eq!(
+            check.hint(&Style::Check(&ask), View::Compact, false),
+            "p pass · x fail · - skip · n note · ? keys"
+        );
+        assert_eq!(
+            gate.hint(&Style::Pause("continue"), View::Compact, false),
+            "? keys"
+        );
+        // Nothing hidden: no `?`.
+        let plain = Keys::default();
+        assert_eq!(
+            plain.hint(&Style::Pause("open"), View::Compact, false),
+            "Ctrl-C cancel"
+        );
+        assert_eq!(plain.hint(&question, View::Compact, false), "y/N");
+    }
+
+    #[test]
+    fn question_mark_is_a_key_only_with_hidden_keys_and_always_a_line() {
+        let gate = Keys {
+            view: true,
+            ..Keys::default()
+        };
+        assert_eq!(gate.key_for_bytes(b"?"), Some(Key::Help));
+        assert_eq!(Keys::default().key_for_bytes(b"?"), None);
+        assert_eq!(gate.key_for_line("?"), Some(Key::Help));
+        assert_eq!(Keys::default().key_for_line("?"), Some(Key::Help));
+    }
 
     #[test]
     fn a_status_fits_at_the_right_edge_or_not_at_all() {
