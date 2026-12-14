@@ -21,9 +21,11 @@ scrollback:
   shows as `${KORIN_OUT}`.
 - **The `$` takes the color of how the command ended**: green for exit 0, the warning
   color for a non-zero exit that an `expect` accepted, a signal or a cancel, and red for a
-  failure or a timeout. Any ending but exit 0 also gets an exit tag, such as `· exit 22` or
-  `· exit 1 (expected)`, on the last output line, or on the `$` line when the command printed
-  nothing. Without a terminal, the tag takes a line of its own.
+  failure or a timeout. Any ending but exit 0 also gets an exit tag, such as `exit 22` or
+  `exit 1 (expected)`, at the right edge of the `$` line. A command that took a second or
+  more shows its time there too, as `exit 22 · 3.4s` or `12s`. When the `$` line has no room
+  for it, the tag goes on the last output line. Without a terminal, the tag takes a line of
+  its own, as `· exit 22`, and no time shows.
 - **`↳` notes** under a command say which expect matched, and where a long output went.
 - **Each stage opens with a banner** that says how its gate went, such as
   `━━ 2/4 Snapshot ━━━━ approved ━━`. Everything in the stage sits indented under it, except

@@ -189,7 +189,7 @@ impl Ending {
 #[derive(Debug)]
 enum Block {
     /// A command: its `$` line, its output and its notes.
-    Command(CommandBlock),
+    Command(Box<CommandBlock>),
     /// Lines that print as they are, such as a `#` comment or a `↻` line.
     Lines(String),
 }
@@ -221,6 +221,8 @@ struct CommandBlock {
     exit: Option<log::Exit>,
     /// How many rows of `head` are the `$` line, before its notes.
     shell_rows: usize,
+    /// How long the command took, frozen when it ended.
+    took: Duration,
     /// What the command's `output` line says its output is.
     output: Option<crate::ast::OutputKind>,
 }
@@ -600,6 +602,8 @@ struct Runner<'p> {
     building: Option<CommandBlock>,
     /// How the command that ends now ended, for its exit tag.
     last_exit: Option<log::Exit>,
+    /// How long the last command took.
+    last_took: Duration,
     /// Blocks a poll holds back until it knows a try's fate.
     scopes: log::Scopes<Block>,
     /// The outputs folded so far, oldest first, for the `o` picker.
@@ -799,6 +803,7 @@ impl<'p> Runner<'p> {
             indented: Cell::new(false),
             building: None,
             last_exit: None,
+            last_took: Duration::ZERO,
             scopes: log::Scopes::default(),
             folded: RefCell::new(Vec::new()),
             polls: RefCell::new(Vec::new()),
@@ -3923,6 +3928,7 @@ impl<'p> Runner<'p> {
         let args: Vec<String> = argv[1..].to_vec();
 
         let mut limited_by_poll = false;
+        let ran = Instant::now();
         let (status, stdout, stderr, cancelled, escaped) = if command.kind
             == CommandKind::Interactive
         {
@@ -4028,7 +4034,7 @@ impl<'p> Runner<'p> {
             // second, then the tail.
             let draw = |now: bool| {
                 let mut lines =
-                    clocked_head(&head, shell_rows, command_started.elapsed(), width, theme);
+                    clocked_head(&head, shell_rows, took_since(command_started), width, theme);
                 let head_rows = lines.len();
                 lines.extend(tail.borrow().iter().cloned());
                 screen.borrow_mut().set_window(lines, head_rows, now);
@@ -4142,6 +4148,7 @@ impl<'p> Runner<'p> {
                 finished.escaped,
             )
         };
+        self.last_took = took_since(ran);
         // Output can hold secrets; zero it when it is dropped, on every exit path.
         let stdout = Zeroizing::new(stdout);
         let stderr = Zeroizing::new(stderr);
@@ -4827,21 +4834,35 @@ impl<'p> Runner<'p> {
     /// log, or to the poll try that holds it.
     fn finish_command(&mut self, ok: bool) {
         let exit = self.last_exit.take();
+        let took = self.last_took;
         let Some(mut block) = self.building.take() else {
             // The `$` line printed before the command ran, so the tag takes a line of its own.
-            // Exit 0 needs none.
-            if let Some(exit) = exit.filter(|exit| *exit != log::Exit::Ok) {
-                let theme = self.opts.theme;
-                let tag = theme.exit_tag(exit.tone(), &exit.tag());
-                let pad = self.pad();
-                self.screen.borrow_mut().print(&format!("{pad}{tag}\n"));
+            // Exit 0 needs none. In a live view, an interactive command's line says its time.
+            let theme = self.opts.theme;
+            let pad = self.pad();
+            let line = match &exit {
+                Some(exit) if self.screen.borrow().live() => match exit.status(took) {
+                    (None, None) => None,
+                    (tag, time) => {
+                        let text: Vec<String> = tag.into_iter().chain(time).collect();
+                        Some(theme.exit_tag(exit.tone(), &text.join(" · ")))
+                    }
+                },
+                Some(exit) if *exit != log::Exit::Ok => {
+                    Some(theme.exit_tag(exit.tone(), &exit.tag()))
+                }
+                _ => None,
+            };
+            if let Some(line) = line {
+                self.screen.borrow_mut().print(&format!("{pad}{line}\n"));
             }
             return;
         };
         block.ok = ok;
         block.exit = exit;
+        block.took = took;
         self.screen.borrow_mut().set_window(Vec::new(), 0, true);
-        self.emit(Block::Command(block), false);
+        self.emit(Block::Command(Box::new(block)), false);
     }
 
     /// Prints a block into the run log. `full` shows every command's output, as for a unit
@@ -4861,7 +4882,7 @@ impl<'p> Runner<'p> {
         let pad = self.pad();
         let mode = log::mode(block.ok, full, block.lines);
         // Exit 0 needs no tag: the green `$` says it. Any other ending gets one.
-        let tag = block
+        let mut tag = block
             .exit
             .as_ref()
             .filter(|exit| **exit != log::Exit::Ok)
@@ -4875,6 +4896,24 @@ impl<'p> Runner<'p> {
             ),
             None => block.head.clone(),
         };
+        // The ending and the time go at the right edge of the last `$` row, never on a note
+        // under it. Without room there, the tag goes where it always did.
+        let mut on_head = false;
+        if let Some(exit) = &block.exit {
+            let (status_tag, time) = exit.status(block.took);
+            if let Some(status) =
+                theme.exit_status(exit.tone(), status_tag.as_deref(), time.as_deref())
+            {
+                let mut rows: Vec<String> = head.split('\n').map(str::to_string).collect();
+                let at = block.shell_rows.clamp(1, rows.len()) - 1;
+                if let Some(placed) = at_right_edge(&rows[at], &status, self.width()) {
+                    rows[at] = placed;
+                    head = rows.join("\n");
+                    on_head = true;
+                    tag = None;
+                }
+            }
+        }
         if block.lines == 0
             && let Some(tag) = &tag
         {
@@ -4957,7 +4996,7 @@ impl<'p> Runner<'p> {
         }
         if shown < block.lines {
             let status = match (&block.exit, mode) {
-                (Some(exit), log::Mode::Folded) if *exit != log::Exit::Ok => {
+                (Some(exit), log::Mode::Folded) if *exit != log::Exit::Ok && !on_head => {
                     format!("{} · ", exit.tag())
                 }
                 _ => String::new(),
@@ -5469,20 +5508,35 @@ fn clocked_head(
     theme: Theme,
 ) -> Vec<String> {
     let mut lines = head.to_vec();
-    if took < Duration::from_secs(1) || shell_rows == 0 {
+    if shell_rows == 0 {
         return lines;
     }
-    let Some(row) = lines.get_mut(shell_rows - 1) else {
-        return lines;
-    };
-    let time = pane::short_duration(took);
-    let used = screen::display_width(row);
-    let room = width.saturating_sub(1);
-    if used + 2 + time.len() <= room {
-        row.push_str(&" ".repeat(room - used - time.len()));
-        row.push_str(&theme.faint(&time));
+    if let (Some(row), Some(time)) = (lines.get_mut(shell_rows - 1), log::took_text(took))
+        && let Some(placed) = at_right_edge(row, &theme.faint(&time), width)
+    {
+        *row = placed;
     }
     lines
+}
+
+/// `row` with `status` at the terminal's right edge, two columns clear of its text at least,
+/// or `None` when the row has no room for it. The last column stays free, so the row never
+/// wraps.
+fn at_right_edge(row: &str, status: &str, width: usize) -> Option<String> {
+    let used = screen::display_width(row);
+    let wide = screen::display_width(status);
+    let room = width.saturating_sub(1);
+    (used + 2 + wide <= room).then(|| format!("{row}{}{status}", " ".repeat(room - used - wide)))
+}
+
+/// The time since `started`. A debug build run with `KORIN_TEST_ELAPSED=0`, as the docs
+/// transcripts are, counts none, so a transcript never depends on the machine's speed.
+fn took_since(started: Instant) -> Duration {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("KORIN_TEST_ELAPSED").is_some_and(|v| v == "0") {
+        return Duration::ZERO;
+    }
+    started.elapsed()
 }
 
 /// A duration as the pane shows it: `3s`, `3m40s`, `1h02m`.
@@ -6332,6 +6386,38 @@ fn captured_lines(captured: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_status_fits_at_the_right_edge_or_not_at_all() {
+        // 80 columns: the last stays free, and two clear the row's text.
+        let status = "exit 22 · 3.4s";
+        let fits = "x".repeat(79 - 2 - status.chars().count());
+        let placed = at_right_edge(&fits, status, 80).unwrap();
+        assert_eq!(placed, format!("{fits}  {status}"));
+        assert_eq!(screen::display_width(&placed), 79);
+        let short = format!("{fits}x");
+        assert_eq!(at_right_edge(&short, status, 80), None);
+        // Color takes no columns.
+        let colored = format!("\x1b[31m{fits}\x1b[0m");
+        assert!(at_right_edge(&colored, status, 80).is_some());
+    }
+
+    #[test]
+    fn a_status_says_the_ending_and_the_time_past_a_second() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert_eq!(log::Exit::Ok.status(ms(900)), (None, None));
+        assert_eq!(log::Exit::Ok.status(ms(3450)), (None, Some("3.4s".into())));
+        assert_eq!(
+            log::Exit::Failed(22).status(ms(200)),
+            (Some("exit 22".into()), None)
+        );
+        assert_eq!(
+            log::Exit::Failed(22).status(ms(12_300)),
+            (Some("exit 22".into()), Some("12s".into()))
+        );
+        assert_eq!(log::took_text(ms(130_000)).as_deref(), Some("2m10s"));
+    }
 
     /// A wizard with one stage that reads `s.env`.
     fn env_program(dir: &Path) -> Program {

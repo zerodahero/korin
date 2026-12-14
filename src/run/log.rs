@@ -12,6 +12,7 @@
 use std::fs::File;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// A successful command's output folds when it has more lines than this.
 pub const FOLD_AT: usize = 12;
@@ -98,6 +99,19 @@ pub enum Exit {
     Cancelled,
 }
 
+/// A command's time as the `$` line shows it: `3.4s`, `12s`, `2m10s`; nothing under a
+/// second.
+pub fn took_text(took: Duration) -> Option<String> {
+    let secs = took.as_secs_f64();
+    if secs < 1.0 {
+        None
+    } else if secs < 10.0 {
+        Some(format!("{:.1}s", (secs * 10.0).floor() / 10.0))
+    } else {
+        Some(super::pane::short_duration(took))
+    }
+}
+
 /// The color an exit tag takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tone {
@@ -117,6 +131,13 @@ impl Exit {
             Exit::TimedOut => "timed out".into(),
             Exit::Cancelled => "cancelled".into(),
         }
+    }
+
+    /// What the `$` line shows at its right edge: the tag for any ending but exit 0, and the
+    /// time the command took once it passes a second. `(None, None)` shows nothing.
+    pub fn status(&self, took: Duration) -> (Option<String>, Option<String>) {
+        let tag = (*self != Exit::Ok).then(|| self.tag());
+        (tag, took_text(took))
     }
 
     /// Green for 0, yellow for an accepted exit, a signal or a cancel, red for a failure.

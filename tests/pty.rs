@@ -47,6 +47,9 @@ fn start_sized(
     cmd.env("KORIN_CONFIG", "/nonexistent/korin/config.kdl");
     // Nor the developer's own trust store.
     cmd.env("KORIN_STATE", dir.join("state"));
+    // Commands take no time, so a slow machine never adds one to a `$` line. A test of the
+    // times sets it to "".
+    cmd.env("KORIN_TEST_ELAPSED", "0");
     for (key, value) in env {
         cmd.env(key, value);
     }
@@ -865,16 +868,16 @@ fn the_dollar_and_the_tag_take_the_color_of_the_exit() {
     s.wait_for("Run stage 1?");
     s.answer("y");
     assert_eq!(s.wait(), 1, "{}", s.text());
-    let screen = s.screen();
+    let screen = squeeze(&s.screen());
     // Exit 0 gets no tag; the green `$` says it.
     assert!(screen.contains("$ ok\n  fine\n"), "{screen}");
+    // Any other ending sits at the right edge of the `$` line.
     assert!(
-        screen.contains("$ gone\n  nope  · exit 1 (expected)\n"),
+        screen.contains("$ gone | exit 1 (expected)\n  nope\n"),
         "{screen}"
     );
-    // No output: the tag ends the `$` line.
     assert!(screen.contains("$ quiet\n"), "{screen}");
-    assert!(screen.contains("$ bad\n  broken  · exit 22\n"), "{screen}");
+    assert!(screen.contains("$ bad | exit 22\n  broken\n"), "{screen}");
     let raw = s.raw();
     let green = "\x1b[1;38;2;37;190;106m$";
     let warn = "\x1b[38;2;190;149;255m$";
@@ -894,15 +897,16 @@ fn a_long_output_folds_on_success_and_stays_full_on_failure() {
     s.wait_for("Run stage 1?");
     s.answer("y");
     assert_eq!(s.wait(), 1, "{}", s.text());
-    let screen = s.screen();
+    let screen = squeeze(&s.screen());
     // Success folds to its first lines, and says where the rest is.
     assert!(
         screen.contains("$ many\n  1\n  2\n  3\n  4\n    ↳ +36 lines · ./.korin/runs/"),
         "{screen}"
     );
     assert!(!screen.contains("\n  40\n"), "{screen}");
-    // Failure keeps every line.
-    assert!(screen.contains("\n  139\n  140  · exit 3\n"), "{screen}");
+    // Failure keeps every line, with its ending on the `$` line.
+    assert!(screen.contains("$ many-fail | exit 3\n  101\n"), "{screen}");
+    assert!(screen.contains("\n  139\n  140\n"), "{screen}");
 }
 
 #[test]
@@ -1103,7 +1107,9 @@ fn ctrl_c_during_a_try_keeps_that_try_in_full() {
     // The successful long command of the stopped try shows in full, not folded.
     assert!(screen.contains("$ long\n  1\n  2\n"), "{screen}");
     assert!(screen.contains("\n  40\n"), "{screen}");
-    assert!(screen.contains("$ slow\n  waiting-now"), "{screen}");
+    let squeezed = squeeze(&screen);
+    assert!(squeezed.contains("$ slow | cancelled"), "{screen}");
+    assert!(screen.contains("\n  waiting-now"), "{screen}");
     assert!(screen.contains("✗ try 1 stopped:"), "{screen}");
 }
 
@@ -3615,6 +3621,23 @@ fn an_executable_by_path_changed_during_a_trusted_run_gates_its_stage() {
     assert_eq!(s.wait(), 1, "{}", s.text());
 }
 
+/// The env that lets commands take their real time.
+fn real_time() -> Vec<(&'static str, PathBuf)> {
+    vec![("KORIN_TEST_ELAPSED", PathBuf::new())]
+}
+
+/// The screen with each gap of three or more spaces inside a row written as ` | `, so a
+/// `$` line's status at the right edge reads as `$ bad | exit 22`.
+fn squeeze(screen: &str) -> String {
+    static GAP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let gap = GAP.get_or_init(|| regex::Regex::new(r"(\S) {3,}(\S)").unwrap());
+    screen
+        .lines()
+        .map(|line| gap.replace_all(line, "$1 | $2").into_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// What a terminal of this size shows once every byte so far is drawn.
 fn viewport(s: &Session, rows: u16, cols: u16) -> String {
     let mut parser = vt100::Parser::new(
@@ -3629,7 +3652,7 @@ fn viewport(s: &Session, rows: u16, cols: u16) -> String {
 #[test]
 fn a_silent_command_still_advances_both_clocks() {
     let dir = setup("stage \"a\"\n  read sleep 3\n", &[]);
-    let mut s = start(dir.path(), &["run", "w.korin"]);
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &real_time());
     s.wait_for("Run stage 1?");
     s.answer("y");
     s.wait_for("$ sleep 3");
@@ -3731,4 +3754,50 @@ fn the_last_step_shows_no_next_step_even_with_captures_under_it() {
     let line = last.lines().next().unwrap();
     assert!(!line.contains("next:"), "{line:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn a_slow_command_shows_its_time_and_ending_at_the_right_edge() {
+    let dir = setup(
+        "stage \"a\"\n  read slow-ok\n  read slow-bad\n",
+        &[
+            ("slow-ok", "echo done; sleep 1.2"),
+            ("slow-bad", "echo broken; sleep 1.2; exit 22"),
+        ],
+    );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &real_time(), 40, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    assert_eq!(s.wait(), 1, "{}", s.text());
+    let screen = s.screen();
+    let ok = screen.lines().find(|l| l.contains("$ slow-ok")).unwrap();
+    assert_eq!(ok.chars().count(), 79, "{screen}");
+    assert!(ok.ends_with('s') && !ok.contains("exit"), "{screen}");
+    let bad = screen.lines().find(|l| l.contains("$ slow-bad")).unwrap();
+    assert_eq!(bad.chars().count(), 79, "{screen}");
+    assert!(
+        regex::Regex::new(r"exit 22 · 1\.\ds$")
+            .unwrap()
+            .is_match(bad),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_slow_interactive_command_says_its_time_on_its_own_line() {
+    let dir = setup(
+        "stage \"a\"\n  interactive slowui\n",
+        &[("slowui", "echo IN-PROGRAM; sleep 1.2")],
+    );
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &real_time());
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let screen = s.screen();
+    assert!(
+        regex::Regex::new(r"\n *· 1\.\ds\n")
+            .unwrap()
+            .is_match(&screen),
+        "{screen}"
+    );
 }

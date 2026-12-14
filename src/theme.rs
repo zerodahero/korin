@@ -352,6 +352,29 @@ impl Theme {
         out
     }
 
+    /// What a `$` line shows at its right edge, from [`crate::run::log::Exit::status`]: the
+    /// tag in its tone, then the time, dim, as `exit 22 · 3.4s`.
+    pub fn exit_status(
+        self,
+        tone: crate::run::Tone,
+        tag: Option<&str>,
+        took: Option<&str>,
+    ) -> Option<String> {
+        let mut out = String::new();
+        if let Some(tag) = tag {
+            self.paint(tone_role(tone), tag, &mut out);
+        }
+        if let Some(took) = took {
+            if tag.is_some() {
+                out.push(' ');
+                self.paint(Role::Frame, "·", &mut out);
+                out.push(' ');
+            }
+            self.paint(Role::Faint, took, &mut out);
+        }
+        (!out.is_empty()).then_some(out)
+    }
+
     /// A border of the box around a live prompt: `╭───╮` or `╰───╯`, `width` columns wide.
     pub fn box_border(self, top: bool, width: usize) -> String {
         let (first, last) = if top { ('╭', '╮') } else { ('╰', '╯') };

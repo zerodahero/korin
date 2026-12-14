@@ -517,6 +517,9 @@ fn hermetic_env(home: &Path, path: &str) -> BTreeMap<String, String> {
         ("USER", "ada"),
         // The developer's own config must never change a transcript.
         ("KORIN_CONFIG", "/nonexistent/korin/config.kdl"),
+        // Commands take no time, so a `$` line never carries one that moves with the
+        // machine's speed. Only a debug build reads it.
+        ("KORIN_TEST_ELAPSED", "0"),
         // git: no user config, a fixed identity and fixed dates, so commit IDs never change.
         ("GIT_CONFIG_GLOBAL", "/dev/null"),
         ("GIT_CONFIG_NOSYSTEM", "1"),

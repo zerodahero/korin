@@ -577,8 +577,11 @@ highlighted start may ask for, less the values the command line gives. Code:
 
 ### Exit tag
 
-The `· exit 22` that ends a command's block in the run log, in the color of how the command
-ended. Exit 0 gets none; its green `$` says it. Code: `log::Exit`.
+How a command ended, in the color of the ending. Exit 0 gets none; its green `$` says it. In
+a live terminal view it sits at the right edge of the `$` line, as `exit 22`, with the
+command's time once it passes a second, as `exit 22 · 3.4s`. When the `$` line has no room,
+it ends the last output line instead. An interactive command's tag, and every tag without a
+live view, takes a line of its own: `· exit 22`. Code: `log::Exit`, `Exit::status`.
 
 - UI label: none
 - Avoid: status line
