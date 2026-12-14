@@ -538,11 +538,7 @@ fn fmt(files: &[PathBuf], check: bool) -> ExitCode {
         // Refuse to reformat a file that does not parse; its indentation may be the error.
         let file = korin::diag::SourceFile::new(path, path.display().to_string(), text.clone());
         // A wizard's first line of code is `korin <version>`; comments may come before it.
-        let is_wizard = text
-            .lines()
-            .map(str::trim)
-            .find(|l| !l.is_empty() && !l.starts_with('#'))
-            .is_some_and(|l| l.starts_with("korin "));
+        let is_wizard = korin::fmt::is_wizard(&text);
         let parsed = if is_wizard {
             korin::parser::parse_wizard(&file).map(|_| ())
         } else {

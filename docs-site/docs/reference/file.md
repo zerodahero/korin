@@ -303,5 +303,33 @@ Commands run in the directory where you started `korin run`. Their standard inpu
 
 `korin fmt <files>` rewrites files in the standard layout. It indents two spaces per level,
 trims trailing spaces, keeps at most one blank line in a row, puts a blank line before each
-`stage` and `define`, and aligns the `=` of consecutive `capture` lines. Comments are kept. `korin fmt --check <files>` lists files that are not formatted,
-and changes nothing.
+`stage` and `define`, and aligns the `=` of consecutive `capture` lines, and of consecutive
+`expect` lines. Comments are kept. `korin fmt --check <files>` lists files that are not
+formatted, and changes nothing.
+
+Inside a line, each run of spaces and tabs becomes one space, and a trailing comment gets
+one space before it. This file:
+
+```korin
+--8<-- "docs-site/examples/reference/formatting/spacing.korin"
+```
+
+formats to:
+
+```korin
+--8<-- "docs-site/examples/reference/formatting/spacing.fmt.korin"
+```
+
+`korin fmt` never changes what a file means. Spaces inside a quoted string, a regex or a jq
+filter stay as written, and so does the text of a comment. A space after `\` is part of the
+word, so `a\   b` becomes `a\  b`. This file:
+
+```korin
+--8<-- "docs-site/examples/reference/formatting/kept.korin"
+```
+
+formats to:
+
+```korin
+--8<-- "docs-site/examples/reference/formatting/kept.fmt.korin"
+```

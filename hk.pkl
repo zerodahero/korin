@@ -39,8 +39,9 @@ local linters = new Mapping<String, Step> {
   }
   ["korin-fmt"] {
     glob = List("**/*.korin")
-    // Highlight tests point `^` carets at exact columns, so formatting would break them.
-    exclude = List("tree-sitter-korin/test/**")
+    // Highlight tests point `^` carets at exact columns, so formatting would break them. The
+    // formatting docs show files before `korin fmt` on purpose; a unit test checks each pair.
+    exclude = List("tree-sitter-korin/test/**", "docs-site/examples/reference/formatting/**")
     check = new CommandSpec {
       command = "cargo run --quiet -- fmt --check {{ files }}"
       effect = "read"

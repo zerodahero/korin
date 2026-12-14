@@ -1171,6 +1171,27 @@ fn take_level(lines: &[Line], index: &mut usize, indent: usize) -> Vec<Node> {
 /// whitespace, outside double quotes and outside a regex. A regex is a `/` that follows `~`
 /// or the word `regex`, up to the next unescaped `/`: `/issue #\d+/` keeps its `#`.
 fn strip_comment(content: &str) -> &str {
+    match scan_line(content).comment {
+        Some(at) => &content[..at],
+        None => content,
+    }
+}
+
+/// What a line's text holds, as the parser reads it: where a `#` comment starts, and which
+/// characters a backslash escapes. `korin fmt` reads lines the same way, so it never
+/// disagrees with the parser about where code ends.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct LineScan {
+    /// The byte offset of the `#` that starts a comment, if the line has one.
+    pub comment: Option<usize>,
+    /// The byte offsets of the characters a backslash escapes.
+    pub escaped: Vec<usize>,
+}
+
+/// Scans one line's text, without its indent. A `#` starts a comment after whitespace,
+/// outside a quote and a regex; a regex opens at a `/` after the word `~` or `regex`.
+pub(crate) fn scan_line(content: &str) -> LineScan {
+    let mut scan = LineScan::default();
     let mut in_quote = false;
     let mut in_regex = false;
     let mut escaped = false;
@@ -1181,6 +1202,7 @@ fn strip_comment(content: &str) -> &str {
     for (index, ch) in content.char_indices() {
         if escaped {
             escaped = false;
+            scan.escaped.push(index);
         } else if ch == '\\' {
             escaped = true;
         } else if in_regex {
@@ -1192,7 +1214,8 @@ fn strip_comment(content: &str) -> &str {
         } else if ch == '/' && !in_quote && previous_space && matches!(last_word, "~" | "regex") {
             in_regex = true;
         } else if ch == '#' && !in_quote && previous_space {
-            return &content[..index];
+            scan.comment = Some(index);
+            return scan;
         }
         if !in_quote && !in_regex && ch.is_whitespace() {
             if index > word_start {
@@ -1202,7 +1225,22 @@ fn strip_comment(content: &str) -> &str {
         }
         previous_space = ch.is_whitespace();
     }
-    content
+    scan
+}
+
+/// A parsed file's tree with every span shown as `_`, or `None` when it does not parse.
+/// Two texts with the same result mean the same thing. Used by `korin fmt`.
+pub(crate) fn span_blind(text: &str, wizard: bool) -> Option<String> {
+    let file = SourceFile::new("<fmt>", "<fmt>", text);
+    if wizard {
+        parse_wizard(&file)
+            .ok()
+            .map(|w| crate::ast::span_blind_debug(&w))
+    } else {
+        parse_module(&file)
+            .ok()
+            .map(|m| crate::ast::span_blind_debug(&m))
+    }
 }
 
 fn is_ident_start(ch: char) -> bool {
@@ -1991,5 +2029,11 @@ mod comment_tests {
         );
         assert_eq!(strip_comment("read echo \\# not"), "read echo \\# not");
         assert_eq!(strip_comment("# whole line"), "");
+    }
+
+    #[test]
+    fn a_tilde_path_does_not_open_a_regex() {
+        // `~/tmp` is a path: the `#` after it still starts a comment, as before.
+        assert_eq!(strip_comment("read echo ~/tmp # note"), "read echo ~/tmp ");
     }
 }
