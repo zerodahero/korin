@@ -308,6 +308,16 @@ hangs two columns left of the stage's indent, so the command lines up with its o
 - UI label: run log
 - Avoid: transcript (the docs site's saved runs), output (a command's own stdout and stderr)
 
+### End summary
+
+The last lines of the run log: one heading, such as `✓ Release · 2 stages · 1s`, then the
+journal's path. After a skip, a failure, a retry, a cancel or a failed check, the heading
+takes the ending's color and each stage shows under it. What stopped the run and the checks
+print above the heading. Code: `Runner::heading`, `Runner::say_stages`.
+
+- UI label: none
+- Avoid: footer, report (the journal's `report.md`)
+
 ### Live window
 
 The last lines on screen while a command runs, under the plan pane: its `$` line, with the

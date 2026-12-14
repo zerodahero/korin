@@ -40,7 +40,25 @@ scrollback:
   at any prompt to open a folded output in full; see [Opening an item](#opening-an-item).
 - **A poll leaves one line per try**, such as `↻ try 2 · 1s  ready = 2`, then the try that
   matched in full. See [`poll`](steps.md#poll).
-- **The run ends with a summary**: each stage, how it ended and how long it took.
+- **The run ends with a short summary**: one line, then the journal's path.
+
+A clean run ends like this:
+
+```text
+✓ Delete merged branches · 2 stages · 1s
+  journal: ./.korin/runs/20260115T100000Z-delete-merged-branches
+```
+
+When the run went other than planned, by a skip, a failure, a retry, a cancel or a failed
+check, the line takes the ending's color and every stage shows under it, with how it ended
+and how long it took. What stopped the run, and the checks, print above that line:
+
+```text
+✗ Roll the api failed · exit 1 · 4s
+ ✓ 1/2 Build  3s
+ ✗ 2/2 Roll  failed
+  journal: ./.korin/runs/20260115T100000Z-roll-the-api
+```
 
 In a terminal with color, the bottom of the screen always shows what runs now. While a
 stage runs, a progress line sits under the run log. It shows the stage, the step running

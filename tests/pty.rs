@@ -1216,8 +1216,65 @@ fn a_fail_condition_and_a_deadline_leave_their_try() {
     );
 }
 
+/// The screen's last `n` lines that hold text.
+fn last_lines(screen: &str, n: usize) -> Vec<String> {
+    let lines: Vec<String> = screen
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.trim_end().to_string())
+        .collect();
+    lines[lines.len().saturating_sub(n)..].to_vec()
+}
+
 #[test]
-fn the_run_ends_with_a_summary_of_every_stage() {
+fn a_clean_run_ends_with_one_line_and_the_journal() {
+    let dir = setup(
+        "stage \"one\"\n  read true\nstage \"two\"\n  read true\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Run stage 2?");
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let screen = s.screen();
+    let last = last_lines(&screen, 3);
+    assert_eq!(last[1], "✓ t · 2 stages · 0s", "{screen}");
+    assert!(last[2].starts_with("  journal: ./.korin/runs/"), "{screen}");
+    // No stage list and no rule.
+    assert!(!screen.contains("1/2 one  "), "{screen}");
+    assert!(!screen.contains("── "), "{screen}");
+}
+
+#[test]
+fn a_skipped_stage_brings_back_the_stage_list() {
+    let dir = setup(
+        "stage \"one\"\n  read true\nstage \"two\"\n  read true\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Run stage 2?");
+    key(&mut s, "s");
+    s.wait_for("skip");
+    let _ = s.wait();
+    let screen = s.screen();
+    let at = screen
+        .find("✓ t · 1 stage · 0s")
+        .unwrap_or_else(|| panic!("{screen}"));
+    let rest = &screen[at..];
+    assert!(rest.contains(" ✓ 1/2 one  0s"), "{rest}");
+    assert!(rest.contains(" ↷ 2/2 two  skipped"), "{rest}");
+    assert!(
+        last_lines(&screen, 1)[0].starts_with("  journal: "),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_failed_run_ends_with_the_stop_the_heading_the_stages_and_the_journal() {
     let dir = setup(
         "stage \"one\"\n  read true\nstage \"two\"\n  read false\nstage \"three\"\n  read true\n",
         &[],
@@ -1229,13 +1286,73 @@ fn the_run_ends_with_a_summary_of_every_stage() {
     s.answer("y");
     assert_eq!(s.wait(), 1, "{}", s.text());
     let screen = s.screen();
-    let summary = &screen[screen
-        .find("── failed · ")
-        .unwrap_or_else(|| panic!("{screen}"))..];
-    assert!(summary.contains("· exit 1"), "{summary}");
-    assert!(summary.contains(" ✓ 1/3 one  "), "{summary}");
+    let stop = screen.rfind("\n✗ ").unwrap_or_else(|| panic!("{screen}"));
+    let heading = screen
+        .find("✗ t failed · exit 1 · 0s")
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(
+        stop < heading || screen[..heading].contains("\n✗ "),
+        "{screen}"
+    );
+    let summary = &screen[heading..];
+    assert!(summary.contains(" ✓ 1/3 one  0s"), "{summary}");
     assert!(summary.contains(" ✗ 2/3 two  failed"), "{summary}");
     assert!(summary.contains("   3/3 three  not run"), "{summary}");
+    assert!(
+        last_lines(&screen, 1)[0].starts_with("  journal: "),
+        "{screen}"
+    );
+    // The stop's own lines come before the heading.
+    let before = &screen[..heading];
+    assert!(before.matches("\n✗ ").count() >= 1, "{screen}");
+}
+
+#[test]
+fn a_cancelled_run_ends_with_its_heading_and_the_journal() {
+    let dir = setup("stage \"one\"\n  read sleep 30\n", &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("$ sleep 30");
+    std::thread::sleep(Duration::from_millis(300));
+    s.send("\x03");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+    let screen = s.screen();
+    let heading = screen
+        .find("■ t cancelled · exit 130 · ")
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(
+        screen[..heading].contains("■ "),
+        "the stop's own line: {screen}"
+    );
+    assert!(
+        screen[heading..].contains(" ✗ 1/1 one  stopped"),
+        "{screen}"
+    );
+    assert!(
+        last_lines(&screen, 1)[0].starts_with("  journal: "),
+        "{screen}"
+    );
+}
+
+#[test]
+fn passed_checks_print_before_the_heading() {
+    let dir = setup(CHECKS, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    for n in 1..=3 {
+        s.wait_for(&format!("Check 1.{n}:"));
+        key(&mut s, "p");
+    }
+    s.wait_for("b checks");
+    s.answer("");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let screen = s.screen();
+    let last = last_lines(&screen, 3);
+    assert_eq!(last[0], "checks: 3 pass", "{screen}");
+    assert_eq!(last[1], "✓ t · 1 stage · 0s", "{screen}");
+    assert!(last[2].starts_with("  journal: "), "{screen}");
 }
 
 #[test]
@@ -3396,7 +3513,10 @@ fn a_failed_check_exits_3_and_neither_trust_nor_y_answers_one() {
     s.answer("");
     assert_eq!(s.wait(), 3, "{}", s.text());
     let text = s.text();
-    assert!(text.contains("checks failed · "), "{text}");
+    assert!(
+        text.contains("✗ t completed, with failed checks · exit 3 · "),
+        "{text}"
+    );
     assert!(text.contains("report: "), "{text}");
     // The terminal shows the note as typed, but the run log line is redacted.
     assert!(text.contains("— saw «secret:token» | twice"), "{text}");
@@ -3436,6 +3556,9 @@ fn a_check_left_unmarked_is_not_reached() {
     s.wait_for("b checks");
     s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
+    // A skipped rest brings back the stage list, marked.
+    let screen = s.screen();
+    assert!(screen.contains(" ✓ 1/1 qa  0s · rest skipped"), "{screen}");
     let report = report_of(dir.path());
     assert!(
         report.contains("| 1.2 | second | not reached |"),

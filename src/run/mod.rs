@@ -583,6 +583,8 @@ struct Runner<'p> {
     stage_states: HashMap<usize, StageState>,
     /// How many times each `retry` stage was retried, by stage number.
     retries: HashMap<usize, usize>,
+    /// The stages whose rest was skipped. They still ended well.
+    rest_skipped: std::collections::HashSet<usize>,
     /// How much of each path and value the terminal shows. The toggle key switches it.
     view: Cell<View>,
     /// Values that name a directory, as path prefixes for the compact view: each name's
@@ -794,6 +796,7 @@ impl<'p> Runner<'p> {
             current_step: None,
             stage_states: HashMap::new(),
             retries: HashMap::new(),
+            rest_skipped: std::collections::HashSet::new(),
             view: Cell::new(if tty { view } else { View::Full }),
             named: Vec::new(),
             legend: Cell::new(legend),
@@ -867,33 +870,19 @@ impl<'p> Runner<'p> {
         if let Some(table) = self.checks.table(self.p) {
             self.journal.report(&table);
         }
-        self.say_summary(ending, run_started.elapsed());
-        if let Some(summary) = self.checks.summary(self.p) {
-            self.say(&format!("\n{summary}"));
-            self.journal.event("checks", json!({"summary": summary}));
-        }
-        if let Some((count, first)) = self.journal.failures() {
-            self.say(&format!(
-                "\n⚠ the journal is incomplete: {count} write(s) failed, first: {first}"
-            ));
-        }
-        match result {
+        let took = took_since(run_started);
+        // Every ending prints in one order: what stopped the run, the checks, warnings, the
+        // heading, the stage list when something went other than planned, and the journal.
+        let mut ended_with = None;
+        match &result {
             Ok(()) => {
-                let (name, report, sign, said) = if checks_failed {
-                    (
-                        "checks_failed",
-                        "\n**Completed, with failed checks.**",
-                        "✗",
-                        "completed, with failed checks",
-                    )
+                let (name, report) = if checks_failed {
+                    ("checks_failed", "\n**Completed, with failed checks.**")
                 } else {
-                    ("completed", "\n**Completed.**", "✓", "completed")
+                    ("completed", "\n**Completed.**")
                 };
                 self.journal.event("run_end", json!({"ending": name}));
                 self.journal.report(report);
-                self.say(&format!("\n{sign} {} {said}", self.p.title));
-                self.say_journal(checks_failed);
-                ending
             }
             Err(stop) if stop.ending == Ending::Ended => {
                 let name = if checks_failed {
@@ -905,24 +894,16 @@ impl<'p> Runner<'p> {
                     .event("run_end", json!({"ending": name, "message": stop.message}));
                 self.journal
                     .report(&format!("\n**Ended:** {}", stop.message));
-                self.screen.borrow_mut().clear_all();
-                let sign = if checks_failed { "✗" } else { "✓" };
-                self.say(&format!(
-                    "\n{sign} {} ended: {}",
-                    self.p.title,
-                    self.redactor.redact(&stop.message)
-                ));
-                self.say_journal(checks_failed);
-                ending
+                ended_with = Some(self.redactor.redact(&stop.message));
             }
             Err(stop) => {
-                let ending = match stop.ending {
+                let name = match stop.ending {
                     Ending::Cancelled => "cancelled",
                     _ => "failed",
                 };
                 self.journal.event(
                     "stop",
-                    json!({"ending": ending, "message": stop.message, "details": stop.details}),
+                    json!({"ending": name, "message": stop.message, "details": stop.details}),
                 );
                 self.journal
                     .report(&format!("\n**Stopped:** {}", stop.message));
@@ -941,18 +922,80 @@ impl<'p> Runner<'p> {
                         .collect(),
                 };
                 self.screen.borrow_mut().clear_all();
-                print_stop(self.opts.theme, &redacted, Some(&self.journal_shown()));
-                stop.ending
+                print_stop(self.opts.theme, &redacted, None);
             }
         }
+        if let Some(summary) = self.checks.summary(self.p) {
+            self.say(&format!("\n{summary}"));
+            self.journal.event("checks", json!({"summary": summary}));
+            if checks_failed {
+                self.say(&format!("  report: {}/report.md", self.journal_shown()));
+            }
+        }
+        if let Some((count, first)) = self.journal.failures() {
+            self.say(&format!(
+                "\n⚠ the journal is incomplete: {count} write(s) failed, first: {first}"
+            ));
+        }
+        self.say(&format!(
+            "\n{}",
+            self.heading(ending, ended_with.as_deref(), took)
+        ));
+        if self.exceptional(ending) {
+            self.say_stages(ending);
+        }
+        self.say(&format!("  journal: {}", self.journal_shown()));
+        ending
     }
 
-    /// The journal's path, and the report's when a check failed, since it holds the notes.
-    fn say_journal(&self, report: bool) {
-        self.say(&format!("  journal: {}", self.journal_shown()));
-        if report {
-            self.say(&format!("  report: {}/report.md", self.journal_shown()));
-        }
+    /// The end summary's first line: `✓ Release · 2 stages · 1s`, or the ending in its
+    /// color, as `✗ Release failed · exit 1 · 4s`. Exit 0 is not printed.
+    fn heading(&self, ending: Ending, ended: Option<&str>, took: Duration) -> String {
+        let title = self
+            .redactor
+            .redact(&render::escape_controls(&self.p.title));
+        let (sign, what) = match ending {
+            Ending::Completed => {
+                let done = self
+                    .p
+                    .stages
+                    .iter()
+                    .filter(|s| {
+                        matches!(self.stage_states.get(&s.number), Some(StageState::Done(_)))
+                    })
+                    .count();
+                let noun = if done == 1 { "stage" } else { "stages" };
+                ("✓", format!(" · {done} {noun}"))
+            }
+            Ending::Ended => ("✓", format!(" ended: {}", ended.unwrap_or_default())),
+            Ending::Failed => ("✗", " failed".into()),
+            Ending::Cancelled => ("■", " cancelled".into()),
+            Ending::ChecksFailed => match ended {
+                Some(message) => ("✗", format!(" ended: {message} · checks failed")),
+                None => ("✗", " completed, with failed checks".into()),
+            },
+        };
+        let code = ending.exit_code();
+        let exit = if code == 0 {
+            String::new()
+        } else {
+            format!(" · exit {code}")
+        };
+        format!("{sign} {title}{what}{exit} · {}", elapsed(took))
+    }
+
+    /// Whether the run went other than planned, so the end summary lists every stage: a
+    /// skip, a failure, a retry, a cancel or a failed check.
+    fn exceptional(&self, ending: Ending) -> bool {
+        matches!(
+            ending,
+            Ending::Failed | Ending::Cancelled | Ending::ChecksFailed
+        ) || !self.retries.is_empty()
+            || !self.rest_skipped.is_empty()
+            || self
+                .stage_states
+                .values()
+                .any(|state| matches!(state, StageState::Skipped))
     }
 
     /// After the last stage, a run whose checks hold a mark waits once more, so a mark
@@ -986,34 +1029,14 @@ impl<'p> Runner<'p> {
         Ok(())
     }
 
-    /// The plan pane's last state, kept in the run log as the run's summary: each stage with
-    /// how it ended and the time it took. Printed only once a stage has started or been
-    /// skipped.
-    fn say_summary(&self, ending: Ending, took: Duration) {
+    /// Each stage under the end summary's heading, with how it ended and the time it took.
+    /// Printed only once a stage has started or been skipped.
+    fn say_stages(&self, ending: Ending) {
         if self.stage_states.is_empty() {
             return;
         }
         let theme = self.opts.theme;
-        let word = match ending {
-            Ending::Completed => "done",
-            Ending::Ended => "ended",
-            Ending::Failed => "failed",
-            Ending::Cancelled => "cancelled",
-            Ending::ChecksFailed => "checks failed",
-        };
-        let head = format!(
-            "── {word} · {} · exit {} ",
-            elapsed(took),
-            ending.exit_code()
-        );
-        let fill = render::RULE_MAX
-            .min(self.width())
-            .saturating_sub(head.chars().count())
-            .max(2);
-        let mut lines = vec![
-            String::new(),
-            theme.faint(&format!("{head}{}", "─".repeat(fill))),
-        ];
+        let mut lines = Vec::new();
         let total = self.p.stages.len();
         for stage in self.p.preflight.iter().chain(self.p.stages.iter()) {
             let label = if stage.is_preflight() {
@@ -1028,10 +1051,13 @@ impl<'p> Runner<'p> {
             let label = self.redactor.redact(&label);
             let line = match self.stage_states.get(&stage.number) {
                 Some(StageState::Done(took)) => {
-                    let tail = match self.retries.get(&stage.number) {
-                        Some(n) => format!("{} · retried {n}×", elapsed(*took)),
-                        None => elapsed(*took),
-                    };
+                    let mut tail = elapsed(*took);
+                    if let Some(n) = self.retries.get(&stage.number) {
+                        tail = format!("{tail} · retried {n}×");
+                    }
+                    if self.rest_skipped.contains(&stage.number) {
+                        tail.push_str(" · rest skipped");
+                    }
                     theme.pane_stage(pane::Mark::Done, &label, &tail)
                 }
                 Some(StageState::Skipped) => {
@@ -2094,13 +2120,20 @@ impl<'p> Runner<'p> {
         let Some(why) = self.skipped.get(&stage.number).cloned() else {
             let result = self.stage(stage);
             // A stage still running here ended early: it failed, or the operator skipped it.
-            if let Some(StageState::Running(_)) = self.stage_states.get(&stage.number) {
-                let state = if result.is_err() {
-                    StageState::Failed
-                } else {
-                    StageState::Skipped
-                };
-                self.stage_states.insert(stage.number, state);
+            // One that never started was skipped at its gate.
+            match self.stage_states.get(&stage.number) {
+                Some(StageState::Running(_)) => {
+                    let state = if result.is_err() {
+                        StageState::Failed
+                    } else {
+                        StageState::Skipped
+                    };
+                    self.stage_states.insert(stage.number, state);
+                }
+                None if result.is_ok() => {
+                    self.stage_states.insert(stage.number, StageState::Skipped);
+                }
+                _ => {}
             }
             return result;
         };
@@ -2955,12 +2988,13 @@ impl<'p> Runner<'p> {
         };
         if ended_well {
             self.stage_states
-                .insert(stage.number, StageState::Done(started.elapsed()));
+                .insert(stage.number, StageState::Done(took_since(started)));
         }
         if let Err(stop) = &result
             && stop.skip_rest
         {
             self.say(&format!("↷ the rest of {} was skipped", stage.name()));
+            self.rest_skipped.insert(stage.number);
             self.indented.set(false);
             return Ok(());
         }
