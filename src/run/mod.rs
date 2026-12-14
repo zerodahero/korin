@@ -2937,7 +2937,6 @@ impl<'p> Runner<'p> {
         } else {
             format!("s{}", stage.number)
         };
-        let before = self.seq;
         let started = Instant::now();
         self.stage_states
             .insert(stage.number, StageState::Running(started));
@@ -2966,20 +2965,7 @@ impl<'p> Runner<'p> {
             return Ok(());
         }
         result?;
-        // The stage-end line.
-        let commands = self.seq - before;
-        let tail = match commands {
-            0 => String::new(),
-            1 => " · 1 command".into(),
-            n => format!(" · {n} commands"),
-        };
-        let done = if stage.is_preflight() {
-            "preflight".to_string()
-        } else {
-            format!("stage {}", stage.number)
-        };
-        let took = elapsed(started.elapsed());
-        self.say(&format!("✓ {done} done{tail} · {took}"));
+        // A stage that ends well needs no line: the next banner, or the end summary, says it.
         self.indented.set(false);
         Ok(())
     }

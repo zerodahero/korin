@@ -1708,7 +1708,7 @@ fn the_config_file_sets_the_starting_view_and_require_enter() {
     // With require-enter, y alone does not answer the gate.
     s.send("y");
     std::thread::sleep(Duration::from_millis(400));
-    assert!(!s.text().contains("stage 1 done"), "{}", s.text());
+    assert!(!s.text().contains("$ true"), "{}", s.text());
     s.send("\r");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }

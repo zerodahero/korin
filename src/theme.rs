@@ -702,11 +702,6 @@ impl Theme {
                 self.paint(role, &c[2], out);
             }
             self.paint(role, &strip_marks(&c[3]), out);
-        } else if let Some(c) = p.stage_end.captures(line) {
-            out.push_str(&c[1]);
-            self.paint(Role::Ok, "✓", out);
-            out.push(' ');
-            self.paint(Role::Dim, &c[2], out);
         } else if let Some(c) = p.status.captures(line) {
             out.push_str(&c[1]);
             let (mark_role, text_role) = match &c[2] {
@@ -975,7 +970,6 @@ struct Patterns {
     poll: Regex,
     stage: Regex,
     tags: Regex,
-    stage_end: Regex,
     ran: Regex,
     planned_command: Regex,
     planned_step: Regex,
@@ -1020,8 +1014,6 @@ fn patterns() -> &'static Patterns {
             stage: re(r"^(\s*)━━ (Stage \d+/\d+) · (.*?) (━+)$"),
             // The plan's tags under a stage rule: `  read-only, gate; valid --from start`.
             tags: re(r"^(\s+)((?:read-only|mutating), (?:gate|no gate|pause); .*)$"),
-            // The stage-end line: `  ✓ stage 2 done · 4 commands`.
-            stage_end: re(r"^(\s*)✓ ((?:stage \d+|preflight) done(?: · .*)?)$"),
             // A command as it runs: `  2.1 ❯ echo hi`.
             ran: re(r"^(\s*)(\d+(?:\.\d+)*) ❯ (.*)$"),
             // A command in a plan or at a gate: `  read ❯ echo hi`. Its id is not in the text.
@@ -1107,7 +1099,6 @@ mod tests {
             "╰─❯ korin run w.korin",
             "━━ Stage 1/2 · Greet ━━━━━━━━━━",
             "  read-only, gate; valid --from start",
-            "  ✓ stage 1 done · 2 commands",
             "  2.1 ❯ aws s3 cp \\\n          --profile \u{e000}prod\u{e001} \\\n          /a/b/c.json",
             "  2.2  read ❯ x --out=/tmp/y \u{e000}dir\u{e001}/rest-of \\\n    ./rel 'a b/c'",
             "  1.1  read ❯ echo 'hi' <message ← 2.1> «secret:pw»",

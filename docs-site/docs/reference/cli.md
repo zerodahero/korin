@@ -29,8 +29,8 @@ scrollback:
 - **`↳` notes** under a command say which expect matched, and where a long output went.
 - **Each stage opens with a banner** that says how its gate went, such as
   `━━ 2/4 Snapshot ━━━━ approved ━━`. Everything in the stage sits indented under it, except
-  each `$`, which hangs in the margin so a command stands out from its output. The stage
-  closes with `✓ stage 2 done · 2 commands · 3m40s`.
+  each `$`, which hangs in the margin so a command stands out from its output. A stage that
+  ends well needs no closing line; one that is skipped or fails says so.
 - **Captures show on one `→` line** under the command, such as `→ ready = 3  ·  wanted = 3`.
   Values you gave show the same way: `→ region = us-east-1  (asked)`.
 - **`note`, `warn` and `record` show as messages**, each line after a `▌` bar, so they never
