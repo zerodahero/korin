@@ -263,8 +263,9 @@ In a terminal, each try that does not match leaves one line in the run log, such
 `↻ try 2 · 2s  ready = 2`, with the time since the poll started and the captures it made.
 The try that matches prints in full, then `↻ matched after 3 tries · 4s`. A try that
 stops, on an error, `fail`, the limit or Ctrl-C, prints in full, so you see why. While the
-poll runs, the plan pane shows whether a try is running or korin is waiting for the next one,
-and a bar of the time used against the limit. Without a live view, every try prints as it
+poll runs, the progress line shows the try, whether it is running or korin is waiting for the
+next one, and a bar of the time used against the limit: `try 3 · next in 7s · ██░░░░░░░░
+2m10s of 15m`. Without a live view, every try prints as it
 runs, under `↻ try N`.
 
 ```korin title="poll.korin"

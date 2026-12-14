@@ -175,6 +175,16 @@ impl Icons {
     }
 }
 
+/// A step line as the progress line's `next:` shows it: whether it changes things, and its
+/// text without its indent or its kind (`aws rds wait …`, not `  read ❯ aws rds wait …`).
+pub fn next_step(line: &str) -> (bool, String) {
+    let first = line.split('\n').next().unwrap_or_default();
+    match patterns().planned_command.captures(first) {
+        Some(c) => (c[2].ends_with("mutate"), c[3].to_string()),
+        None => (false, first.trim_start().to_string()),
+    }
+}
+
 impl Theme {
     /// No color at all.
     pub const PLAIN: Theme = Theme {
@@ -389,70 +399,51 @@ impl Theme {
         out
     }
 
-    /// A step's line in the plan pane, from [`crate::render::step_lines`]. The step running
-    /// now keeps its full colors; the rest are dim. The mark takes the two columns before
-    /// the step's text; the id goes at the right edge, added by the caller. The line must
-    /// already be redacted.
-    pub fn pane_step(self, mark: Mark, line: &str) -> String {
-        let pad = line.len() - line.trim_start_matches(' ').len();
-        let role = match mark {
-            Mark::Current => Role::Prompt,
-            Mark::Done => Role::Ok,
-            Mark::Skipped => Role::Warn,
-            Mark::Failed => Role::Error,
-            Mark::Pending | Mark::None => Role::Faint,
-        };
-        let sign = self.icons.glyph(Some(mark));
-        if pad < 2 {
-            return if mark == Mark::Current {
-                self.lines(line)
-            } else {
-                self.faint(line)
-            };
-        }
-        let mut rest = String::new();
-        if let Some(c) = patterns().planned_command.captures(line) {
-            // A command drops its kind in the pane: `cmd`, or `⚠ cmd` if it mutates.
-            let mutating = c[2].ends_with("mutate");
-            let current = mark == Mark::Current;
-            if mutating {
-                self.paint(Role::Warn, self.icons.glyph(None), &mut rest);
-                rest.push(' ');
+    /// The progress line, from its parts: the stage and title bright, the rest dim, a
+    /// mutating next step marked `⚠`, a poll's try in the prompt color while it runs and in
+    /// the warning color while it waits. The text must already be redacted.
+    pub fn progress(self, parts: &[crate::run::Part]) -> String {
+        use crate::run::Part;
+        let mut out = String::new();
+        for part in parts {
+            match part {
+                Part::Mark => self.paint(
+                    Role::Prompt,
+                    self.icons.glyph(Some(Mark::Current)),
+                    &mut out,
+                ),
+                Part::Space(n) => out.push_str(&" ".repeat(*n)),
+                Part::Sep => {
+                    out.push(' ');
+                    self.paint(Role::Frame, "·", &mut out);
+                    out.push(' ');
+                }
+                Part::Stage(t) | Part::Title(t) => {
+                    self.paint(Role::Title, &strip_marks(t), &mut out);
+                }
+                Part::Step(t) | Part::Time(t) => self.paint(Role::Dim, t, &mut out),
+                Part::Next { text, mutates } => {
+                    self.paint(Role::Faint, "next: ", &mut out);
+                    if *mutates {
+                        self.paint(Role::Warn, self.icons.glyph(None), &mut out);
+                        out.push(' ');
+                    }
+                    self.paint(Role::Faint, &strip_marks(text), &mut out);
+                }
+                Part::Try { attempt, detail } => {
+                    let running = detail.as_ref().is_none_or(|(running, _)| *running);
+                    let role = if running { Role::Prompt } else { Role::Warn };
+                    self.paint(role, attempt, &mut out);
+                    if let Some((_, detail)) = detail.as_ref() {
+                        out.push(' ');
+                        self.paint(Role::Frame, "·", &mut out);
+                        out.push(' ');
+                        self.paint(Role::Dim, detail, &mut out);
+                    }
+                }
+                Part::Bar(t) | Part::Id(t) => self.paint(Role::Faint, t, &mut out),
             }
-            if current {
-                self.command(&c[3], true, &mut rest);
-            } else {
-                self.paint(Role::Faint, &strip_marks(&c[3]), &mut rest);
-            }
-        } else if mark == Mark::Current {
-            // The highlighter needs the indent to know the line; it writes it back as is.
-            let colored = self.lines(line);
-            rest = colored
-                .strip_prefix(&line[..pad])
-                .map_or(colored.clone(), str::to_string);
-        } else {
-            rest = self.faint(&line[pad..]);
         }
-        let mut out = " ".repeat(pad - 2);
-        self.paint(role, sign, &mut out);
-        out.push(' ');
-        out.push_str(&rest);
-        out
-    }
-
-    /// A poll's state in the plan pane, such as `running  try 3 · 1.2s`: the first word in
-    /// the prompt color while a try runs, in the warning color while it waits.
-    pub fn poll_state(self, state: &str) -> String {
-        let mut out = String::from("        ");
-        let (word, rest) = state.split_once(' ').unwrap_or((state, ""));
-        let role = if word == "running" {
-            Role::Prompt
-        } else {
-            Role::Warn
-        };
-        self.paint(role, word, &mut out);
-        out.push(' ');
-        self.paint(Role::Dim, &strip_marks(rest), &mut out);
         out
     }
 
@@ -1230,34 +1221,36 @@ mod tests {
     }
 
     #[test]
-    fn pane_lines_put_the_mark_before_the_step() {
-        let line = "    read ❯ echo hi";
+    fn the_progress_line_marks_the_stage_and_a_mutating_next_step() {
+        use crate::run::Part;
+        let parts = [
+            Part::Space(1),
+            Part::Mark,
+            Part::Space(1),
+            Part::Stage("2/4".into()),
+            Part::Sep,
+            Part::Next {
+                text: "touch x".into(),
+                mutates: true,
+            },
+        ];
         assert_eq!(
-            strip_ansi(&TRUE.pane_step(Mark::Current, line)),
-            "  ▶ echo hi"
-        );
-        assert_eq!(Theme::PLAIN.pane_step(Mark::Done, line), "  ✓ echo hi");
-        assert_eq!(Theme::PLAIN.pane_step(Mark::Pending, line), "    echo hi");
-        // A mutating step, plain or as a script, gets the mutate mark.
-        let mutate = "    mutate ❯ touch x";
-        assert_eq!(
-            strip_ansi(&TRUE.pane_step(Mark::Current, mutate)),
-            "  ▶ ⚠ touch x"
-        );
-        assert_eq!(
-            Theme::PLAIN.pane_step(Mark::Pending, "    script mutate ❯ ./x.sh"),
-            "    ⚠ ./x.sh"
+            strip_ansi(&TRUE.progress(&parts)),
+            " ▶ 2/4 · next: ⚠ touch x"
         );
         let nerd = TRUE.with_icons(Icons::Nerd);
         assert_eq!(
-            strip_ansi(&nerd.pane_step(Mark::Current, mutate)),
-            "  \u{f04b} \u{f071} touch x"
+            strip_ansi(&nerd.progress(&parts)),
+            " \u{f04b} 2/4 · next: \u{f071} touch x"
         );
-        // A step that is not a command keeps its words.
+        // A next step drops its kind and indent; a step that is not a command keeps its words.
+        assert_eq!(next_step("    mutate ❯ touch x"), (true, "touch x".into()));
         assert_eq!(
-            Theme::PLAIN.pane_step(Mark::Pending, "    when ok"),
-            "    when ok"
+            next_step("    script mutate ❯ ./x.sh"),
+            (true, "./x.sh".into())
         );
+        assert_eq!(next_step("    read ❯ echo hi"), (false, "echo hi".into()));
+        assert_eq!(next_step("    when ok"), (false, "when ok".into()));
         assert_eq!(
             Theme::PLAIN.pane_stage(Mark::Done, "1/4 Check", "3s"),
             " ✓ 1/4 Check  3s"

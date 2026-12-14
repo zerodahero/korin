@@ -1,8 +1,10 @@
 //! The live view of a run in a terminal.
 //!
 //! The run log scrolls into the terminal's own scrollback, like a shell session. Under it
-//! sits the plan pane: the current stage with the step running now, which korin erases and
-//! draws again around every print, so it always sits under the newest output.
+//! sits the live region, which korin erases and draws again around every print: a rule, the
+//! plan pane (one progress line while a stage runs; a gate's preview or a dialog at a
+//! prompt), then the live window, so the running command and its newest output are always
+//! the last lines on screen.
 //!
 //! Erasing moves the cursor up by a count of terminal rows, so every count must be exact.
 //! The view therefore writes whole lines only, and works out how many rows each line wraps
@@ -24,8 +26,11 @@ pub struct Screen {
     /// The plan pane's lines, already themed and fitted, without trailing newlines.
     pane: Vec<String>,
     /// The live window's lines: the command running now and the tail of its output. It sits
-    /// above the pane, and both are erased and drawn together.
+    /// under the pane, and both are erased and drawn together.
     window: Vec<String>,
+    /// How many of the window's first lines are the command's head, which stays when the
+    /// terminal is short; its output gives up rows first.
+    window_head: usize,
     /// When the window was last drawn, so fast output redraws it only now and then.
     window_drawn: Option<std::time::Instant>,
     /// Whether the window changed since it was last drawn.
@@ -54,6 +59,7 @@ impl Screen {
             theme,
             pane: Vec::new(),
             window: Vec::new(),
+            window_head: 0,
             window_drawn: None,
             window_pending: false,
             pane_rows: None,
@@ -135,13 +141,15 @@ impl Screen {
         self.show();
     }
 
-    /// Replaces the live window's lines. Redraws at most every 50 ms unless `now`, so fast
-    /// output does not flood the terminal; a skipped redraw shows with the next one.
-    pub fn set_window(&mut self, lines: Vec<String>, now: bool) {
+    /// Replaces the live window's lines, the first `head` of which are the command's head.
+    /// Redraws at most every 50 ms unless `now`, so fast output does not flood the terminal;
+    /// a skipped redraw shows with the next one.
+    pub fn set_window(&mut self, lines: Vec<String>, head: usize, now: bool) {
         if !self.live || lines == self.window {
             return;
         }
         self.window = lines;
+        self.window_head = head;
         let due = self
             .window_drawn
             .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(50));
@@ -303,16 +311,22 @@ impl Screen {
             return;
         }
         let cols = width();
-        // The runner fits the pane to a third of the terminal; this only guards the rule
-        // that the window and the pane are never taller than the screen. The window gives
-        // up rows first, its oldest lines first.
+        // The window and the pane are never taller than the screen. The window's output
+        // gives up rows first, its oldest lines first; its head stays.
         let budget = height().saturating_sub(if self.boxed { 3 } else { 2 });
         let row_count = |line: &String| rows(&format!("{line}\n"), cols);
         let pane_rows: usize = self.pane.iter().map(row_count).sum();
-        let mut window_room = budget.saturating_sub(pane_rows + 1);
-        let mut start = self.window.len();
-        while start > 0 && row_count(&self.window[start - 1]) <= window_room {
-            window_room -= row_count(&self.window[start - 1]);
+        let mut room = budget.saturating_sub(pane_rows + 1);
+        let head_count = self.window_head.min(self.window.len());
+        let mut head_end = 0;
+        while head_end < head_count && row_count(&self.window[head_end]) <= room {
+            room -= row_count(&self.window[head_end]);
+            head_end += 1;
+        }
+        let output = &self.window[head_count..];
+        let mut start = output.len();
+        while start > 0 && row_count(&output[start - 1]) <= room {
+            room -= row_count(&output[start - 1]);
             start -= 1;
         }
         // A rule across the terminal sets the live region apart from the run log above it.
@@ -323,8 +337,9 @@ impl Screen {
         let mut text = String::new();
         let mut used = 0;
         for line in std::iter::once(&rule)
-            .chain(&self.window[start..])
             .chain(&self.pane)
+            .chain(&self.window[..head_end])
+            .chain(&output[start..])
             .chain(top.iter())
         {
             let line_rows = row_count(line);

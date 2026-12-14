@@ -11,7 +11,7 @@ mod pane;
 pub mod picker;
 pub mod process;
 pub use log::Tone;
-pub use pane::Mark;
+pub use pane::{Mark, Part};
 mod screen;
 
 use screen::Screen;
@@ -1375,15 +1375,20 @@ impl<'p> Runner<'p> {
             .collect()
     }
 
-    /// With a live view, draws the plan pane under the run log: the stages that ended, the
-    /// current stage with the step running now, and the stages to come.
+    /// With a live view, draws the progress line between the run log and the live window:
+    /// the stage, the step running now, what comes next and the stage's time.
     fn update_pane(&self) {
         if !self.screen.borrow().live() {
             return;
         }
-        let plan = self.pane_plan();
-        let theme = self.opts.theme;
-        let lines = pane::fit(&plan, screen::height(), &|text| theme.faint(text));
+        let lines = match self.progress() {
+            Some(progress) if screen::height() >= pane::TINY => {
+                let width = self.width().saturating_sub(1).max(1);
+                let parts = pane::progress_line(&progress, width);
+                vec![self.opts.theme.progress(&parts)]
+            }
+            _ => Vec::new(),
+        };
         self.screen.borrow_mut().set_pane(lines);
     }
 
@@ -1493,61 +1498,37 @@ impl<'p> Runner<'p> {
         format!("{head}{}{tail}", "━".repeat(fill))
     }
 
-    /// The plan pane's content, themed, before it is fitted to the terminal.
-    fn pane_plan(&self) -> pane::Plan {
-        let theme = self.opts.theme;
-        let width = self.width().saturating_sub(1).max(20);
-        let total = self.p.stages.len();
-        let mut plan = pane::Plan::default();
-        let stages = self.p.preflight.iter().chain(self.p.stages.iter());
-        for stage in stages {
-            let label = if stage.is_preflight() {
-                format!("preflight · {}", render::escape_controls(&stage.title))
-            } else {
-                format!(
-                    "{}/{total} {}",
-                    stage.number,
-                    render::escape_controls(&stage.title)
-                )
-            };
-            let label = self.redactor.redact(&label);
-            match self.stage_states.get(&stage.number) {
-                Some(StageState::Running(_)) if stage.number == self.stage_now => {
-                    plan.current = Some(theme.pane_stage(pane::Mark::Current, &label, ""));
-                }
-                Some(StageState::Done(took)) => {
-                    plan.done
-                        .push(theme.pane_stage(pane::Mark::Done, &label, &elapsed(*took)));
-                }
-                Some(StageState::Skipped) => {
-                    plan.done
-                        .push(theme.pane_stage(pane::Mark::Skipped, &label, "skipped"));
-                }
-                Some(StageState::Failed | StageState::Running(_)) => {
-                    plan.done
-                        .push(theme.pane_stage(pane::Mark::Failed, &label, ""));
-                }
-                None => plan
-                    .later
-                    .push(theme.pane_stage(pane::Mark::Pending, &label, "")),
-            }
-        }
-        // The labels the pane's lines show, for its legend.
-        let mut used: Vec<String> = Vec::new();
-        if plan.current.is_some() {
-            let stage = self.p.stage(self.stage_now);
-            let current = self.current_step.as_deref().unwrap_or_default();
+    /// The progress line's content while a stage runs, or `None` between stages. Every text
+    /// in it is redacted.
+    fn progress(&self) -> Option<pane::Progress> {
+        let stage = self.p.stage(self.stage_now);
+        let Some(StageState::Running(started)) = self.stage_states.get(&stage.number) else {
+            return None;
+        };
+        let label = if stage.is_preflight() {
+            "preflight".to_string()
+        } else {
+            format!("{}/{}", stage.number, self.p.stages.len())
+        };
+        let current = self.current_step.as_deref().unwrap_or_default();
+        // The top-level step the running one sits in: `2.1.1` counts as `2.1`.
+        let top = stage
+            .steps
+            .iter()
+            .position(|s| current == s.id || current.starts_with(&format!("{}.", s.id)));
+        let mut progress = pane::Progress {
+            stage: label,
+            title: self.redactor.redact(&render::escape_controls(&stage.title)),
+            step: top.map(|at| (at + 1, stage.steps.len())),
+            id: (!current.is_empty()).then(|| current.to_string()),
+            elapsed: started.elapsed(),
+            ..pane::Progress::default()
+        };
+        // A guide shows no steps to come.
+        if self.p.mode != Mode::Guide && !current.is_empty() {
             let mut lines = Vec::new();
-            // A guide shows no preview, so its pane shows no steps to come either.
-            if self.p.mode == Mode::Guide {
-                if let Some(step) = find_step(&stage.steps, current) {
-                    render::step_lines(self.p, step, 2, self, None, &mut lines);
-                    lines.truncate(1);
-                }
-            } else {
-                for step in &stage.steps {
-                    render::step_lines(self.p, step, 2, self, None, &mut lines);
-                }
+            for step in &stage.steps {
+                render::step_lines(self.p, step, 2, self, None, &mut lines);
             }
             // Redaction runs on each step's whole text before it splits into rows, so a
             // secret that spans a line break is still found.
@@ -1561,83 +1542,33 @@ impl<'p> Runner<'p> {
                     .collect(),
             );
             let at = lines.iter().position(|l| l.id.as_deref() == Some(current));
-            let compact = self.view.get() == View::Compact;
-            // The ids take a column at the right edge; the steps' text gets what is left.
-            let budget = render::id_budget(&self.id_columns, &lines, width);
-            let text_width = budget.unwrap_or(width);
-            for (index, line) in lines.iter().enumerate() {
-                let text = if compact {
-                    crate::view::cut_lines(&line.text, text_width)
+            let next = at.and_then(|at| lines[at + 1..].iter().find(|l| l.id.is_some()));
+            if let Some(next) = next {
+                let text = if self.view.get() == View::Compact {
+                    crate::view::cut_lines(&next.text, self.width())
                 } else {
-                    line.text.clone()
+                    next.text.clone()
                 };
-                for label in legend_labels(&text) {
-                    if !used.contains(&label) {
-                        used.push(label);
-                    }
-                }
-                let text = pane::clip(&text, text_width);
-                let mark = match at {
-                    Some(at) if index == at => pane::Mark::Current,
-                    Some(at) if index < at && line.id.is_some() => pane::Mark::Done,
-                    _ if line.id.is_some() => pane::Mark::Pending,
-                    _ => pane::Mark::None,
-                };
-                let mut row = theme.pane_step(mark, &text);
-                if let (Some(_), Some(id)) = (budget, &line.id) {
-                    let id = self.id_columns.pad(id);
-                    let gap = width.saturating_sub(screen::display_width(&row) + id.len());
-                    if gap >= 2 {
-                        row.push_str(&" ".repeat(gap));
-                        row.push_str(&theme.faint(&id));
-                    }
-                }
-                plan.steps.push(row);
-            }
-            plan.at = at;
-            if let Some(track) = self.polls.borrow().last() {
-                let now = Instant::now();
-                let view = pane::PollView {
-                    attempt: track.attempt,
-                    elapsed: now.saturating_duration_since(track.started),
-                    limit: track.deadline.saturating_duration_since(track.started),
-                    phase: match (track.try_started, track.wake) {
-                        (Some(at), _) => pane::Phase::Running(now.saturating_duration_since(at)),
-                        (None, wake) => pane::Phase::Waiting(
-                            wake.map_or(Duration::ZERO, |w| w.saturating_duration_since(now)),
-                        ),
-                    },
-                    last: track.last.clone(),
-                };
-                let (state, bar) = pane::poll_lines(&view);
-                let state = pane::clip(&self.redactor.redact(&state), width.saturating_sub(8));
-                plan.status = vec![
-                    theme.poll_state(&state),
-                    theme.faint(&format!("        {bar}")),
-                ];
+                let (mutates, text) = crate::theme::next_step(&text);
+                progress.next = Some(text);
+                progress.next_mutates = mutates;
             }
         }
-        if self.legend_on() {
-            // Every name known so far, then every other label the pane's lines use.
-            let mut labels: Vec<String> = self
-                .named
-                .iter()
-                .map(|(sym, _)| format!("<{}>", self.p.sym(*sym).name))
-                .collect();
-            for label in used {
-                if !labels.contains(&label) {
-                    labels.push(label);
-                }
-            }
-            let entries: Vec<(String, String)> = labels
-                .into_iter()
-                .filter_map(|label| Some((label.clone(), self.legend_path(&label)?)))
-                .collect();
-            if !entries.is_empty() {
-                plan.legend = Some(theme.legend(&entries, Some(width)));
-            }
+        if let Some(track) = self.polls.borrow().last() {
+            let now = Instant::now();
+            progress.poll = Some(pane::PollView {
+                attempt: track.attempt,
+                elapsed: now.saturating_duration_since(track.started),
+                limit: track.deadline.saturating_duration_since(track.started),
+                phase: match (track.try_started, track.wake) {
+                    (Some(at), _) => pane::Phase::Running(now.saturating_duration_since(at)),
+                    (None, wake) => pane::Phase::Waiting(
+                        wake.map_or(Duration::ZERO, |w| w.saturating_duration_since(now)),
+                    ),
+                },
+            });
         }
-        plan
+        Some(progress)
     }
 
     /// The intro, shaped like a shell prompt: the wizard, where it runs, then the command.
@@ -4079,16 +4010,32 @@ impl<'p> Runner<'p> {
                         .collect()
                 })
                 .unwrap_or_default();
-            if live && !stream {
-                let mut lines = head.clone();
-                lines.push(theme.faint("  output held until its secret captures resolve"));
-                screen.borrow_mut().set_window(lines, true);
-            }
             let cols = self.width().saturating_sub(3).max(20);
             let pad = self.pad();
+            let shell_rows = self.building.as_ref().map_or(0, |b| b.shell_rows);
+            let width = self.width();
+            let command_started = Instant::now();
             let mut first: Vec<String> = Vec::new();
             let mut count = 0;
-            let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+            // The newest lines of output, dim; for a secret-producing command, the line that
+            // says its output is held.
+            let tail: RefCell<std::collections::VecDeque<String>> = RefCell::default();
+            if !stream {
+                tail.borrow_mut()
+                    .push_back(theme.faint("  output held until its secret captures resolve"));
+            }
+            // The live window: the `$` head, with the command's time once it passes a
+            // second, then the tail.
+            let draw = |now: bool| {
+                let mut lines =
+                    clocked_head(&head, shell_rows, command_started.elapsed(), width, theme);
+                let head_rows = lines.len();
+                lines.extend(tail.borrow().iter().cloned());
+                screen.borrow_mut().set_window(lines, head_rows, now);
+            };
+            if live && !stream {
+                draw(true);
+            }
             let mut partial = [String::new(), String::new()];
             let mut feed = |is_err: bool, whole: &str, now: bool| {
                 let kind = if is_err {
@@ -4104,14 +4051,13 @@ impl<'p> Runner<'p> {
                     if first.len() < log::HEAD.max(log::FOLD_AT) {
                         first.push(line.to_string());
                     }
+                    let mut tail = tail.borrow_mut();
                     if tail.len() == log::WINDOW {
                         tail.pop_front();
                     }
-                    tail.push_back(format!("{pad}{}", theme.output(&pane::clip(line, cols))));
+                    tail.push_back(format!("{pad}{}", theme.faint(&pane::clip(line, cols))));
                 }
-                let mut lines = head.clone();
-                lines.extend(tail.iter().cloned());
-                screen.borrow_mut().set_window(lines, now);
+                draw(now);
             };
             let mut on_output = |is_err: bool, chunk: &[u8]| {
                 if stream {
@@ -4137,16 +4083,20 @@ impl<'p> Runner<'p> {
                     }
                 }
             };
-            // While a poll runs a try, its pane line counts the try's time.
+            // Both clocks tick, even for a silent command: the stage's on the progress line,
+            // and the command's on its `$` head. A poll's try counts faster.
             let this: &Self = self;
-            let mut pane_drawn = Instant::now();
+            let mut ticked = Instant::now();
             let mut on_tick = || {
-                if live
-                    && !this.polls.borrow().is_empty()
-                    && pane_drawn.elapsed() >= Duration::from_millis(500)
-                {
+                let every = if this.polls.borrow().is_empty() {
+                    Duration::from_secs(1)
+                } else {
+                    Duration::from_millis(500)
+                };
+                if live && ticked.elapsed() >= every {
                     this.update_pane();
-                    pane_drawn = Instant::now();
+                    draw(true);
+                    ticked = Instant::now();
                 }
                 screen.borrow_mut().flush_window();
             };
@@ -4820,8 +4770,9 @@ impl<'p> Runner<'p> {
                 label,
                 ..CommandBlock::default()
             });
-            let lines = head.split('\n').map(str::to_string).collect();
-            self.screen.borrow_mut().set_window(lines, true);
+            let lines: Vec<String> = head.split('\n').map(str::to_string).collect();
+            let head_rows = lines.len();
+            self.screen.borrow_mut().set_window(lines, head_rows, true);
         } else {
             self.screen.borrow_mut().print(&format!("{head}\n"));
         }
@@ -4889,7 +4840,7 @@ impl<'p> Runner<'p> {
         };
         block.ok = ok;
         block.exit = exit;
-        self.screen.borrow_mut().set_window(Vec::new(), true);
+        self.screen.borrow_mut().set_window(Vec::new(), 0, true);
         self.emit(Block::Command(block), false);
     }
 
@@ -5508,24 +5459,30 @@ fn legend_labels(text: &str) -> Vec<String> {
     out
 }
 
-/// The step with this id, inside blocks and templates too.
-fn find_step<'s>(steps: &'s [Step], id: &str) -> Option<&'s Step> {
-    for step in steps {
-        if step.id == id {
-            return Some(step);
-        }
-        let inner = match &step.kind {
-            StepKind::When { body, .. }
-            | StepKind::Each { body, .. }
-            | StepKind::Poll { body, .. }
-            | StepKind::Call { body, .. } => find_step(body, id),
-            _ => None,
-        };
-        if inner.is_some() {
-            return inner;
-        }
+/// The `$` head of a running command, with its running time at the right edge of its last
+/// shell row once it passes a second. A row with no room keeps the time off.
+fn clocked_head(
+    head: &[String],
+    shell_rows: usize,
+    took: Duration,
+    width: usize,
+    theme: Theme,
+) -> Vec<String> {
+    let mut lines = head.to_vec();
+    if took < Duration::from_secs(1) || shell_rows == 0 {
+        return lines;
     }
-    None
+    let Some(row) = lines.get_mut(shell_rows - 1) else {
+        return lines;
+    };
+    let time = pane::short_duration(took);
+    let used = screen::display_width(row);
+    let room = width.saturating_sub(1);
+    if used + 2 + time.len() <= room {
+        row.push_str(&" ".repeat(room - used - time.len()));
+        row.push_str(&theme.faint(&time));
+    }
+    lines
 }
 
 /// A duration as the pane shows it: `3s`, `3m40s`, `1h02m`.

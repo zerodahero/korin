@@ -40,12 +40,27 @@ scrollback:
   matched in full. See [`poll`](steps.md#poll).
 - **The run ends with a summary**: each stage, how it ended and how long it took.
 
-In a terminal with color, the plan pane sits under the run log while a stage runs. It shows
-the stages that ended, the current stage with the step running now marked `▶`, and the
-stages to come. Its steps show without their kind, as `kubectl get nodes`, with the step's
-number dim at the right edge; a step that changes things shows `⚠` before its command. A running command shows its newest lines in a
-live window above the pane. Gates, `confirm`, pauses and dialogs show in the pane too, and
-are erased once you answer, so the run log keeps one line for each.
+In a terminal with color, the bottom of the screen always shows what runs now. While a
+stage runs, a progress line sits under the run log. It shows the stage, the step running
+now, the step to come, the step's number and the stage's time. Under it, the live window
+shows the running command's `$` line, with its time once it passes a second, and the
+newest lines of its output, dim:
+
+```text
+──────────────────────────────────────────────────────────────────────────────
+ ▶ 2/4 Snapshot · step 2 of 3 · next: ⚠ aws rds wait db-cluster-snap…  2.2  0:42
+$ aws rds create-db-cluster-snapshot --db-cluster-identifier prod           12s
+  {
+    "DBClusterSnapshot": {
+```
+
+The step to come shows without its kind; one that changes things shows `⚠` before its
+command. A guide shows no step to come. On a narrow terminal the progress line drops parts
+until it fits on one row: first the step to come, then a poll's time bar, then the number,
+then the step count, then the stage's title.
+
+Gates, `confirm`, pauses and dialogs show in the plan pane, in the same place, and are
+erased once you answer, so the run log keeps one line for each.
 
 Every prompt in the pane sits in a box, so a glance finds it under the run log:
 
@@ -55,7 +70,8 @@ Every prompt in the pane sits in a box, so a glance finds it under the run log:
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
-Set `icons nerd` in your [config file](config.md) to mark the pane with Nerd Font glyphs.
+Set `icons nerd` in your [config file](config.md) to mark the pane and the progress line
+with Nerd Font glyphs.
 
 With `--color never` or `NO_COLOR`, or when output is not a terminal, there is no pane and
 nothing is erased: korin prints every line in order, prints what a prompt asks about before
@@ -85,7 +101,7 @@ rest of the run.
 A legend says what each prefix stands for, as `<build> = ~/project/build`. It shows:
 
 - under each gate's preview, for every prefix the preview uses;
-- in the plan pane while a stage runs, for every `<name>` known so far.
+- under a `confirm` or a pause, for every prefix it uses.
 
 `~` never gets a legend line. Press `l` at a gate, a `confirm` or a pause to hide the legend,
 and again to show it. The choice holds for the rest of the run. Set `legend #false` in your

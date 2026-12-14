@@ -1191,7 +1191,10 @@ fn fmt_keeps_stage_lines_in_their_order() {
 #[test]
 fn fmt_reads_a_tab_after_korin_as_a_wizard_and_collapses_it() {
     let env = Env::new();
-    env.write("w.korin", "korin\t1\ntitle  \"t\"\n\nstage \"a\"\n  read   true\n");
+    env.write(
+        "w.korin",
+        "korin\t1\ntitle  \"t\"\n\nstage \"a\"\n  read   true\n",
+    );
     let out = env.run(&["fmt", "--check", "w.korin"]);
     assert_eq!(out.code, 1, "{}", out.text);
     assert!(out.text.contains("is not formatted"), "{}", out.text);

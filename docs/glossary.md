@@ -281,14 +281,23 @@ the report. Code: `Say`.
 
 ### Plan pane
 
-The lines under the run log while a stage runs: the stages that ended, the current stage with
-the step running now marked `▶`, and the stages to come. Each step's number sits dim at the
-right edge. It takes about a third of the
-terminal, is drawn only in a live terminal view, and is erased when the stage ends. Code:
-`Screen::set_pane`, `pane::Plan`.
+The lines under the run log in a live terminal view, above the live window. At a gate,
+`confirm`, pause or dialog, it holds what the prompt asks about. While a stage runs, it is
+the progress line. It is erased once the prompt is answered or the stage ends. Code:
+`Screen::set_pane`.
 
 - UI label: plan
 - Avoid: ghost, footer, status bar
+
+### Progress line
+
+The plan pane while a stage runs: one row with the stage, the step running now as
+`step 2 of 3`, the step to come, the step's number and the stage's time. During a poll, the
+poll's try and time bar take the place of the step to come. Parts drop on a narrow terminal,
+so it is always one row. Code: `pane::Progress`, `pane::progress_line`.
+
+- UI label: progress line
+- Avoid: status bar, spinner
 
 ### Run log
 
@@ -301,8 +310,9 @@ hangs two columns left of the stage's indent, so the command lines up with its o
 
 ### Live window
 
-The lines above the plan pane while a command runs: its `$` line and the newest lines of its
-output. It goes once the command ends, and the command's block goes into the run log. A
+The last lines on screen while a command runs, under the plan pane: its `$` line, with the
+command's time once it passes a second, and the newest lines of its output, dim. On a short
+terminal the output gives up rows before the `$` line. It goes once the command ends, and the command's block goes into the run log. A
 secret-producing command shows only a "held" line there. Code: `Screen::set_window`.
 
 - UI label: live window

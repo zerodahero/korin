@@ -17,6 +17,16 @@ fn start(dir: &Path, args: &[&str]) -> Session {
 }
 
 fn start_with_env(dir: &Path, args: &[&str], env: &[(&str, PathBuf)]) -> Session {
+    start_sized(dir, args, env, 40, 200)
+}
+
+fn start_sized(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, PathBuf)],
+    rows: u16,
+    cols: u16,
+) -> Session {
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_korin"));
     cmd.args(args);
     cmd.cwd(dir);
@@ -40,7 +50,7 @@ fn start_with_env(dir: &Path, args: &[&str], env: &[(&str, PathBuf)]) -> Session
     for (key, value) in env {
         cmd.env(key, value);
     }
-    Session::spawn(cmd, 40, 200)
+    Session::spawn(cmd, rows, cols)
 }
 
 fn setup(wizard: &str, scripts: &[(&str, &str)]) -> tempfile::TempDir {
@@ -595,46 +605,44 @@ fn a_live_prompt_sits_in_a_box_that_goes_with_it() {
 }
 
 #[test]
-fn the_pane_marks_a_mutating_step_and_drops_the_kind() {
+fn the_progress_line_marks_a_mutating_next_step_and_drops_the_kind() {
     let dir = setup(
-        "stage \"a\"\n  mutate slow\n  read echo next\n",
+        "stage \"a\"\n  read slow\n  mutate echo next\n",
         &[("slow", "echo started; sleep 1; echo finished")],
     );
-    let env = vec![("COLORTERM", PathBuf::from("truecolor"))];
-    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &env);
-    s.wait_for("Run stage 1?");
-    let before = s.raw().len();
-    s.answer("y");
-    s.wait_for("started");
-    let text = strip_ansi(&s.raw()[before..]);
-    assert!(text.contains("  ▶ ⚠ slow "), "{text:?}");
-    assert!(text.contains("    echo next "), "{text:?}");
-    // Each step's id sits at the right edge, after the text.
-    assert!(text.contains(" 1.1\r\n"), "{text:?}");
-    assert_eq!(s.wait(), 0, "{}", s.text());
-}
-
-#[test]
-fn the_pane_lays_out_ids_in_the_programs_columns() {
-    // Stage 10 makes the first part two columns wide, so the pane pads stage 1's `1.1`.
-    let mut wizard = String::from("stage \"a\"\n  mutate slow\n");
-    for n in 2..=10 {
-        writeln!(wizard, "stage \"s{n}\"\n  read echo {n}").unwrap();
-    }
-    let dir = setup(&wizard, &[("slow", "echo started; sleep 1; echo finished")]);
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     let before = s.raw().len();
     s.answer("y");
     s.wait_for("started");
     let text = strip_ansi(&s.raw()[before..]);
-    assert!(text.contains("   1.1\r\n"), "{text:?}");
-    s.send("\x03");
-    assert_eq!(s.wait(), 130, "{}", s.text());
+    assert!(
+        text.contains("step 1 of 2 · next: ⚠ echo next "),
+        "{text:?}"
+    );
+    assert!(!text.contains("next: mutate"), "{text:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
 #[test]
-fn live_view_erases_the_preview_and_draws_the_plan_pane() {
+fn the_progress_line_counts_a_nested_step_as_its_top_level_step() {
+    let dir = setup(
+        &poll_wizard("    read slow\n      capture n = text\n    until n == \"done\"\n"),
+        &[("slow", "sleep 1; echo done")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    let before = s.raw().len();
+    s.answer("y");
+    s.wait_for("try 1 · ");
+    let text = strip_ansi(&s.raw()[before..]);
+    assert!(text.contains("step 1 of 1 · try 1 · "), "{text:?}");
+    assert!(text.contains(" of 1m"), "{text:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn live_view_erases_the_preview_and_draws_the_progress_line() {
     let dir = setup(
         "stage \"a\"\n  read slow\n  note \"still-to-come\"\n",
         &[("slow", "echo started; sleep 1; echo finished")],
@@ -653,31 +661,28 @@ fn live_view_erases_the_preview_and_draws_the_plan_pane() {
     // A rule in the frame color sets the pane apart from the run log.
     assert!(running.contains("\x1b[38;2;83;83;83m────"), "{running:?}");
     assert!(strip_ansi(&running).contains("━━ 1/1 a ━"), "{running:?}");
-    // The pane names the stage running now and marks the step running now.
+    // The progress line names the stage, the step, the step to come, the id and the time.
     let prompt = "\x1b[1;38;2;120;169;255m▶\x1b[0m";
     assert!(running.contains(&format!(" {prompt} ")), "{running:?}");
     let text = strip_ansi(&running);
-    assert!(text.contains(" ▶ 1/1 a"), "{text:?}");
-    assert!(text.contains("  ▶ slow "), "{text:?}");
-    assert!(text.contains(" 1.1\r\n"), "{text:?}");
-    // The note still to come is drawn in carbonfox's comment color under the output.
+    assert!(
+        text.contains(" ▶ 1/1 a · step 1 of 2 · next: note \"still-to-come\""),
+        "{text:?}"
+    );
+    assert!(text.contains(" 1.1  0:0"), "{text:?}");
+    // The note still to come is drawn in carbonfox's comment color.
     let faint = "\x1b[38;2;110;111;112mnote \"still-to-come\"\x1b[0m";
     assert!(running.contains(faint), "{running:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
     // By the end the note has run for real, and the pane is gone.
     let raw = s.raw();
-    // The pane's step line, which the run log never prints.
+    // The progress line's next step, which the run log never prints.
     let last_pane = raw.rfind("note \"still-to-come\"").unwrap();
     assert!(
         raw[last_pane..].contains("\x1b[J"),
         "the pane was never erased"
     );
     assert!(s.text().contains("\n  ▌ still-to-come"), "{}", s.text());
-    assert!(
-        s.text().contains("✓ stage 1 done · 1 command"),
-        "{}",
-        s.text()
-    );
 }
 
 #[test]
@@ -1023,7 +1028,7 @@ fn a_poll_shows_one_line_per_try_and_the_matching_try_in_full() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("next try in");
+    s.wait_for(" · next in ");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let screen = s.screen();
     assert!(screen.contains("↻ try 1 · 0s  n = 1"), "{screen}");
@@ -1038,8 +1043,8 @@ fn a_poll_shows_one_line_per_try_and_the_matching_try_in_full() {
         .unwrap_or_else(|| panic!("{screen}"));
     assert!(tick < second, "{screen}");
     assert!(screen.contains("↻ matched after 3 tries"), "{screen}");
-    // The pane's poll lines are gone with the pane.
-    assert!(!screen.contains("next try in"), "{screen}");
+    // The progress line's poll state is gone with the pane.
+    assert!(!screen.contains(" · next in "), "{screen}");
     let events = events(dir.path());
     assert_eq!(events.matches("\"poll_try\"").count(), 3, "{events}");
 }
@@ -1111,7 +1116,7 @@ fn ctrl_c_while_waiting_shows_the_last_try_in_full() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("next try in");
+    s.wait_for(" · next in ");
     std::thread::sleep(Duration::from_millis(300));
     s.send("\x03");
     let _ = s.wait();
@@ -1146,7 +1151,7 @@ fn a_huge_try_replays_once_in_full_after_the_scratch_directory_is_gone() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("next try in");
+    s.wait_for(" · next in ");
     std::thread::sleep(Duration::from_millis(300));
     s.send("\x03");
     let _ = s.wait();
@@ -1753,25 +1758,31 @@ fn the_config_file_can_start_with_the_legend_hidden() {
 }
 
 #[test]
-fn the_pane_lists_each_name_while_a_stage_runs() {
-    let (dir, target) = target_setup("  read lister {target}/a.txt\n  read sleep 0.3\n");
-    let param = format!("target={target}");
-    let mut s = start(dir.path(), &["run", "w.korin", "--param", &param]);
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
-    s.answer("y");
-    assert_eq!(s.wait(), 0, "{}", s.text());
-    let text = s.text();
-    let running = &text[text.find("legend] y").unwrap()..];
-    assert!(running.contains("▶ 1/1 a"), "{running}");
-    assert!(running.contains("✓ lister <target>/a.txt"), "{running}");
-    assert!(
-        running.contains(&format!("<target> = {target}")),
-        "{running}"
+fn the_last_row_during_a_slow_command_is_its_output() {
+    let dir = setup(
+        "stage \"a\"\n  read slow\n  read echo after\n",
+        &[("slow", "echo first-line; echo newest-line; sleep 2")],
     );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &[], 24, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("newest-line");
+    std::thread::sleep(Duration::from_millis(300));
+    let shown = viewport(&s, 24, 80);
+    let rows: Vec<&str> = shown
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .collect();
+    assert!(rows.last().unwrap().contains("newest-line"), "{shown}");
+    let progress = rows.iter().position(|r| r.contains("▶ 1/1 a")).unwrap();
+    let head = rows.iter().position(|r| r.contains("$ slow")).unwrap();
+    assert!(progress < head, "{shown}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
 #[test]
-fn the_legend_explains_korin_out_at_the_gate_and_in_the_pane() {
+fn the_legend_explains_korin_out_at_the_gate_and_leaves_the_running_pane() {
     let dir = setup(
         "stage \"a\"\n  mutate touch {korin.out}/marker\n  read sleep 0.5\n",
         &[],
@@ -1786,8 +1797,7 @@ fn the_legend_explains_korin_out_at_the_gate_and_in_the_pane() {
     s.answer("y");
     s.wait_for("$ sleep 0.5");
     let running = s.text()[before..].to_string();
-    // The pane shows the step with `<korin.out>`, so its legend explains it too.
-    assert!(running.contains("<korin.out> = "), "{running}");
+    assert!(!running.contains("<korin.out> = "), "{running}");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
@@ -2315,7 +2325,7 @@ fn the_plan_pane_redacts_a_secret_that_spans_two_rows() {
     s.answer("y");
     s.wait_for("started");
     let running = strip_ansi(&s.raw()[before..]);
-    assert!(running.contains("  ▶ slow "), "{running:?}");
+    assert!(running.contains("step 1 of 2 · next: note"), "{running:?}");
     assert!(running.contains("«secret:token»"), "{running:?}");
     assert!(!running.contains("tok-ab"), "{running:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
@@ -3603,4 +3613,122 @@ fn an_executable_by_path_changed_during_a_trusted_run_gates_its_stage() {
     );
     s.answer("n");
     assert_eq!(s.wait(), 1, "{}", s.text());
+}
+
+/// What a terminal of this size shows once every byte so far is drawn.
+fn viewport(s: &Session, rows: u16, cols: u16) -> String {
+    let mut parser = vt100::Parser::new(
+        std::num::NonZero::new(rows).unwrap(),
+        std::num::NonZero::new(cols).unwrap(),
+        0,
+    );
+    parser.process(&s.bytes());
+    parser.screen().contents()
+}
+
+#[test]
+fn a_silent_command_still_advances_both_clocks() {
+    let dir = setup("stage \"a\"\n  read sleep 3\n", &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("$ sleep 3");
+    s.wait_for("  0:01");
+    // The `$` head shows the command's time once it passes a second.
+    let shown = viewport(&s, 40, 200);
+    let head = shown.lines().find(|l| l.contains("$ sleep 3")).unwrap();
+    assert!(head.trim_end().ends_with('s'), "{shown}");
+    s.wait_for("  0:02");
+    let shown = viewport(&s, 40, 200);
+    assert!(shown.contains("▶ 1/1 a · step 1 of 1"), "{shown}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn a_guide_shows_no_next_step() {
+    let dir = guide_setup(
+        "stage \"one\"\n  read slow\n  read echo later\n",
+        &[("slow", "echo started; sleep 1")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("↵ continue");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("\r");
+    s.wait_for("started");
+    let text = strip_ansi(&s.raw());
+    assert!(text.contains("▶ 1/1 one · step 1 of 2"), "{text:?}");
+    assert!(!text.contains("next:"), "{text:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn a_short_terminal_keeps_the_head_and_the_newest_output() {
+    let dir = setup(
+        "stage \"a\"\n  read noisy\n",
+        &[(
+            "noisy",
+            "for i in 1 2 3 4 5 6 7 8 9; do echo line-$i; done; sleep 2",
+        )],
+    );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &[], 8, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("line-9");
+    std::thread::sleep(Duration::from_millis(300));
+    let shown = viewport(&s, 8, 80);
+    assert!(shown.contains("$ noisy"), "{shown}");
+    assert!(shown.contains("line-9"), "{shown}");
+    assert!(!shown.contains("line-1\n"), "{shown}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn redraws_at_a_gate_never_erase_the_run_log_above_them() {
+    let dir = setup(
+        concat!(
+            "param name = \"world\"\n",
+            "stage \"one\"\n  read echo SENTINEL-ROW\n",
+            "stage \"two\"\n  read greet {name} with a long tail of words that wraps the prompt box at eighty columns\n",
+        ),
+        &[("greet", "echo \"hello $1\"")],
+    );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &[], 24, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Run stage 2?");
+    let sentinel = |s: &Session| viewport(s, 24, 80).contains("SENTINEL-ROW");
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    // The view toggle redraws the preview and the box.
+    key(&mut s, "f");
+    s.wait_for("f compact]");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    // A dialog opens over the pane and closes again.
+    key(&mut s, "v");
+    s.wait_for("number to change");
+    s.send("\r");
+    s.wait_for_nth("Run stage 2?", 2);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+}
+
+#[test]
+fn the_last_step_shows_no_next_step_even_with_captures_under_it() {
+    let dir = setup(
+        "stage \"a\"\n  read echo first\n  read slow\n    capture out = text\n",
+        &[("slow", "echo started; sleep 1")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("started");
+    let text = strip_ansi(&s.raw());
+    assert!(text.contains("step 1 of 2 · next: slow"), "{text:?}");
+    let last = &text[text.rfind("step 2 of 2").unwrap()..];
+    let line = last.lines().next().unwrap();
+    assert!(!line.contains("next:"), "{line:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
 }
