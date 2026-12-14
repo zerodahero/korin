@@ -1,6 +1,5 @@
 ---
 source: tests/parse.rs
-assertion_line: 39
 expression: wizard(&src)
 ---
 Wizard {
@@ -14,7 +13,7 @@ Wizard {
         trust_never: None,
         allow: Some(
             [
-                "aws" @ 121..124,
+                "aws" @ 110..113,
             ],
         ),
         env_files: [],
@@ -22,34 +21,34 @@ Wizard {
     uses: [
         Use {
             target: Builtin(
-                "aws" @ 189..192,
+                "aws" @ 162..165,
             ),
             alias: None,
-            span: 185..192,
+            span: 158..165,
         },
         Use {
             target: Builtin(
-                "rds" @ 197..200,
+                "rds" @ 170..173,
             ),
             alias: None,
-            span: 193..200,
+            span: 166..173,
         },
         Use {
             target: Path(
-                "./lib/local.korin" @ 205..224,
+                "./lib/local.korin" @ 178..197,
             ),
             alias: None,
-            span: 201..224,
+            span: 174..197,
         },
     ],
     params: [
         Param {
-            name: "cluster" @ 232..239,
+            name: "cluster" @ 205..212,
             kind: Required,
-            span: 226..248,
+            span: 199..221,
         },
         Param {
-            name: "scratch" @ 255..262,
+            name: "scratch" @ 228..235,
             kind: Default(
                 Interpolated {
                     parts: [
@@ -59,28 +58,28 @@ Wizard {
                                     "cluster",
                                 ],
                                 splat: false,
-                                span: 266..275,
+                                span: 239..248,
                             },
                         ),
                         Lit(
                             "-rehearsal",
                         ),
                     ],
-                    span: 265..286,
+                    span: 238..259,
                 },
             ),
-            span: 249..286,
+            span: 222..259,
         },
         Param {
-            name: "db_password" @ 293..304,
+            name: "db_password" @ 266..277,
             kind: Secret,
-            span: 287..311,
+            span: 260..284,
         },
     ],
     preflight: None,
     stages: [
         Stage {
-            title: "Identity" @ 364..374,
+            title: "Identity" @ 335..345,
             skip: None,
             retry: None,
             gate: None,
@@ -88,13 +87,13 @@ Wizard {
             steps: [
                 Call(
                     Call {
-                        module: "aws" @ 377..380,
-                        template: "identity" @ 381..389,
+                        module: "aws" @ 348..351,
+                        template: "identity" @ 352..360,
                         args: [],
                         alias: Some(
-                            "me" @ 395..397,
+                            "me" @ 366..368,
                         ),
-                        span: 377..397,
+                        span: 348..368,
                     },
                 ),
                 Confirm {
@@ -110,7 +109,7 @@ Wizard {
                                         "account",
                                     ],
                                     splat: false,
-                                    span: 412..424,
+                                    span: 383..395,
                                 },
                             ),
                             Lit(
@@ -123,22 +122,22 @@ Wizard {
                                         "arn",
                                     ],
                                     splat: false,
-                                    span: 426..434,
+                                    span: 397..405,
                                 },
                             ),
                             Lit(
                                 ") the right account?",
                             ),
                         ],
-                        span: 408..455,
+                        span: 379..426,
                     },
-                    span: 400..455,
+                    span: 371..426,
                 },
             ],
-            span: 358..374,
+            span: 329..345,
         },
         Stage {
-            title: "Source cluster" @ 463..479,
+            title: "Source cluster" @ 434..450,
             skip: None,
             retry: None,
             gate: None,
@@ -146,8 +145,8 @@ Wizard {
             steps: [
                 Call(
                     Call {
-                        module: "rds" @ 482..485,
-                        template: "cluster" @ 486..493,
+                        module: "rds" @ 453..456,
+                        template: "cluster" @ 457..464,
                         args: [
                             Interpolated {
                                 parts: [
@@ -157,17 +156,17 @@ Wizard {
                                                 "cluster",
                                             ],
                                             splat: false,
-                                            span: 494..503,
+                                            span: 465..474,
                                         },
                                     ),
                                 ],
-                                span: 494..503,
+                                span: 465..474,
                             },
                         ],
                         alias: Some(
-                            "src" @ 508..511,
+                            "src" @ 479..482,
                         ),
-                        span: 482..511,
+                        span: 453..482,
                     },
                 ),
                 Assert {
@@ -180,7 +179,7 @@ Wizard {
                                     "status",
                                 ],
                                 splat: false,
-                                span: 521..531,
+                                span: 492..502,
                             },
                         ),
                         Str(
@@ -190,7 +189,7 @@ Wizard {
                                         "available",
                                     ),
                                 ],
-                                span: 535..546,
+                                span: 506..517,
                             },
                         ),
                     ),
@@ -202,7 +201,7 @@ Wizard {
                                         "cluster",
                                     ],
                                     splat: false,
-                                    span: 553..562,
+                                    span: 524..533,
                                 },
                             ),
                             Lit(
@@ -215,22 +214,22 @@ Wizard {
                                         "status",
                                     ],
                                     splat: false,
-                                    span: 566..578,
+                                    span: 537..549,
                                 },
                             ),
                             Lit(
                                 ", not available.",
                             ),
                         ],
-                        span: 552..595,
+                        span: 523..566,
                     },
-                    span: 514..595,
+                    span: 485..566,
                 },
             ],
-            span: 457..479,
+            span: 428..450,
         },
         Stage {
-            title: "Snapshot" @ 603..613,
+            title: "Snapshot" @ 574..584,
             skip: None,
             retry: None,
             gate: None,
@@ -246,7 +245,7 @@ Wizard {
                                         "aws",
                                     ),
                                 ],
-                                span: 623..626,
+                                span: 594..597,
                             },
                             Interpolated {
                                 parts: [
@@ -254,7 +253,7 @@ Wizard {
                                         "rds",
                                     ),
                                 ],
-                                span: 627..630,
+                                span: 598..601,
                             },
                             Interpolated {
                                 parts: [
@@ -262,7 +261,7 @@ Wizard {
                                         "create-db-cluster-snapshot",
                                     ),
                                 ],
-                                span: 631..657,
+                                span: 602..628,
                             },
                             Interpolated {
                                 parts: [
@@ -270,7 +269,7 @@ Wizard {
                                         "--db-cluster-identifier",
                                     ),
                                 ],
-                                span: 658..681,
+                                span: 629..652,
                             },
                             Interpolated {
                                 parts: [
@@ -280,11 +279,11 @@ Wizard {
                                                 "cluster",
                                             ],
                                             splat: false,
-                                            span: 682..691,
+                                            span: 653..662,
                                         },
                                     ),
                                 ],
-                                span: 682..691,
+                                span: 653..662,
                             },
                             Interpolated {
                                 parts: [
@@ -292,7 +291,7 @@ Wizard {
                                         "--db-cluster-snapshot-identifier",
                                     ),
                                 ],
-                                span: 692..724,
+                                span: 663..695,
                             },
                             Interpolated {
                                 parts: [
@@ -302,14 +301,14 @@ Wizard {
                                                 "scratch",
                                             ],
                                             splat: false,
-                                            span: 725..734,
+                                            span: 696..705,
                                         },
                                     ),
                                     Lit(
                                         "-snap",
                                     ),
                                 ],
-                                span: 725..739,
+                                span: 696..710,
                             },
                             Interpolated {
                                 parts: [
@@ -317,7 +316,7 @@ Wizard {
                                         "--output",
                                     ),
                                 ],
-                                span: 740..748,
+                                span: 711..719,
                             },
                             Interpolated {
                                 parts: [
@@ -325,31 +324,31 @@ Wizard {
                                         "json",
                                     ),
                                 ],
-                                span: 749..753,
+                                span: 720..724,
                             },
                         ],
                         captures: [
                             Capture {
-                                name: "snap_arn" @ 766..774,
+                                name: "snap_arn" @ 737..745,
                                 secret: false,
                                 optional: false,
                                 file: None,
-                                mode: Jq(".DBClusterSnapshot.DBClusterSnapshotArn") @ 777..819,
+                                mode: Jq(".DBClusterSnapshot.DBClusterSnapshotArn") @ 748..790,
                                 on: None,
-                                span: 758..819,
+                                span: 729..790,
                             },
                         ],
                         expects: [],
                         env: [],
                         timeout: None,
                         output: None,
-                        span: 616..753,
+                        span: 587..724,
                     },
                 ),
                 Call(
                     Call {
-                        module: "rds" @ 822..825,
-                        template: "await_snapshot" @ 826..840,
+                        module: "rds" @ 793..796,
+                        template: "await_snapshot" @ 797..811,
                         args: [
                             Interpolated {
                                 parts: [
@@ -359,25 +358,25 @@ Wizard {
                                                 "scratch",
                                             ],
                                             splat: false,
-                                            span: 841..850,
+                                            span: 812..821,
                                         },
                                     ),
                                     Lit(
                                         "-snap",
                                     ),
                                 ],
-                                span: 841..855,
+                                span: 812..826,
                             },
                         ],
                         alias: None,
-                        span: 822..856,
+                        span: 793..827,
                     },
                 ),
             ],
-            span: 597..613,
+            span: 568..584,
         },
         Stage {
-            title: "Scratch cluster" @ 864..881,
+            title: "Scratch cluster" @ 835..852,
             skip: None,
             retry: None,
             gate: None,
@@ -393,7 +392,7 @@ Wizard {
                                         "aws",
                                     ),
                                 ],
-                                span: 889..892,
+                                span: 860..863,
                             },
                             Interpolated {
                                 parts: [
@@ -401,7 +400,7 @@ Wizard {
                                         "rds",
                                     ),
                                 ],
-                                span: 893..896,
+                                span: 864..867,
                             },
                             Interpolated {
                                 parts: [
@@ -409,7 +408,7 @@ Wizard {
                                         "describe-db-clusters",
                                     ),
                                 ],
-                                span: 897..917,
+                                span: 868..888,
                             },
                             Interpolated {
                                 parts: [
@@ -417,7 +416,7 @@ Wizard {
                                         "--db-cluster-identifier",
                                     ),
                                 ],
-                                span: 918..941,
+                                span: 889..912,
                             },
                             Interpolated {
                                 parts: [
@@ -427,11 +426,11 @@ Wizard {
                                                 "scratch",
                                             ],
                                             splat: false,
-                                            span: 942..951,
+                                            span: 913..922,
                                         },
                                     ),
                                 ],
-                                span: 942..951,
+                                span: 913..922,
                             },
                             Interpolated {
                                 parts: [
@@ -439,7 +438,7 @@ Wizard {
                                         "--output",
                                     ),
                                 ],
-                                span: 952..960,
+                                span: 923..931,
                             },
                             Interpolated {
                                 parts: [
@@ -447,24 +446,24 @@ Wizard {
                                         "json",
                                     ),
                                 ],
-                                span: 961..965,
+                                span: 932..936,
                             },
                         ],
                         captures: [],
                         expects: [
                             Expect {
-                                name: "missing" @ 977..984,
+                                name: "missing" @ 948..955,
                                 matches: [
-                                    Exit(254) @ 987..995,
-                                    Stderr("DBClusterNotFound") @ 1000..1028,
+                                    Exit(254) @ 958..966,
+                                    Stderr("DBClusterNotFound") @ 971..999,
                                 ],
-                                span: 970..1028,
+                                span: 941..999,
                             },
                         ],
                         env: [],
                         timeout: None,
                         output: None,
-                        span: 884..965,
+                        span: 855..936,
                     },
                 ),
                 When {
@@ -474,7 +473,7 @@ Wizard {
                                 "missing",
                             ],
                             splat: false,
-                            span: 1036..1043,
+                            span: 1007..1014,
                         },
                     ),
                     body: [
@@ -488,7 +487,7 @@ Wizard {
                                                 "aws",
                                             ),
                                         ],
-                                        span: 1055..1058,
+                                        span: 1026..1029,
                                     },
                                     Interpolated {
                                         parts: [
@@ -496,7 +495,7 @@ Wizard {
                                                 "rds",
                                             ),
                                         ],
-                                        span: 1059..1062,
+                                        span: 1030..1033,
                                     },
                                     Interpolated {
                                         parts: [
@@ -504,7 +503,7 @@ Wizard {
                                                 "restore-db-cluster-from-snapshot",
                                             ),
                                         ],
-                                        span: 1063..1095,
+                                        span: 1034..1066,
                                     },
                                     Interpolated {
                                         parts: [
@@ -512,7 +511,7 @@ Wizard {
                                                 "...",
                                             ),
                                         ],
-                                        span: 1096..1099,
+                                        span: 1067..1070,
                                     },
                                     Interpolated {
                                         parts: [
@@ -520,7 +519,7 @@ Wizard {
                                                 "--snapshot-identifier",
                                             ),
                                         ],
-                                        span: 1100..1121,
+                                        span: 1071..1092,
                                     },
                                     Interpolated {
                                         parts: [
@@ -530,11 +529,11 @@ Wizard {
                                                         "snap_arn",
                                                     ],
                                                     splat: false,
-                                                    span: 1122..1132,
+                                                    span: 1093..1103,
                                                 },
                                             ),
                                         ],
-                                        span: 1122..1132,
+                                        span: 1093..1103,
                                     },
                                 ],
                                 captures: [],
@@ -542,14 +541,14 @@ Wizard {
                                 env: [],
                                 timeout: None,
                                 output: None,
-                                span: 1048..1132,
+                                span: 1019..1103,
                             },
                         ),
                     ],
-                    span: 1031..1043,
+                    span: 1002..1014,
                 },
                 Each {
-                    var: "sg" @ 1140..1142,
+                    var: "sg" @ 1111..1113,
                     list: Ref(
                         Ref {
                             path: [
@@ -557,7 +556,7 @@ Wizard {
                                 "security_groups",
                             ],
                             splat: false,
-                            span: 1146..1165,
+                            span: 1117..1136,
                         },
                     ),
                     body: [
@@ -571,7 +570,7 @@ Wizard {
                                                 "aws",
                                             ),
                                         ],
-                                        span: 1175..1178,
+                                        span: 1146..1149,
                                     },
                                     Interpolated {
                                         parts: [
@@ -579,7 +578,7 @@ Wizard {
                                                 "ec2",
                                             ),
                                         ],
-                                        span: 1179..1182,
+                                        span: 1150..1153,
                                     },
                                     Interpolated {
                                         parts: [
@@ -587,7 +586,7 @@ Wizard {
                                                 "describe-security-groups",
                                             ),
                                         ],
-                                        span: 1183..1207,
+                                        span: 1154..1178,
                                     },
                                     Interpolated {
                                         parts: [
@@ -595,7 +594,7 @@ Wizard {
                                                 "--group-ids",
                                             ),
                                         ],
-                                        span: 1208..1219,
+                                        span: 1179..1190,
                                     },
                                     Interpolated {
                                         parts: [
@@ -605,11 +604,11 @@ Wizard {
                                                         "sg",
                                                     ],
                                                     splat: false,
-                                                    span: 1220..1224,
+                                                    span: 1191..1195,
                                                 },
                                             ),
                                         ],
-                                        span: 1220..1224,
+                                        span: 1191..1195,
                                     },
                                     Interpolated {
                                         parts: [
@@ -617,7 +616,7 @@ Wizard {
                                                 "--output",
                                             ),
                                         ],
-                                        span: 1225..1233,
+                                        span: 1196..1204,
                                     },
                                     Interpolated {
                                         parts: [
@@ -625,7 +624,7 @@ Wizard {
                                                 "json",
                                             ),
                                         ],
-                                        span: 1234..1238,
+                                        span: 1205..1209,
                                     },
                                 ],
                                 captures: [],
@@ -633,14 +632,14 @@ Wizard {
                                 env: [],
                                 timeout: None,
                                 output: None,
-                                span: 1170..1238,
+                                span: 1141..1209,
                             },
                         ),
                     ],
-                    span: 1135..1165,
+                    span: 1106..1136,
                 },
             ],
-            span: 858..881,
+            span: 829..852,
         },
     ],
 }

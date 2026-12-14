@@ -1,0 +1,8 @@
+korin 1
+title "Tidy  the  logs"
+gates mutating
+
+stage "Clean"
+  read ls -la /var/log/app # what is there
+    capture files = lines
+  mutate rm -f /var/log/app/old.log

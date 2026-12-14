@@ -152,6 +152,7 @@ One key marks it:
 | `n` | Write a note first, then mark the check. |
 | `b` | Open the checks list, to mark an earlier check again. |
 | `s` | Skip the rest of the stage, as at a `confirm`. The check stays unmarked. |
+| `?` | Show every key in the hint: `b`, `s` and the view keys too. |
 
 `Y`, `--yes` and [trust](gates.md#trust-run-a-routine-wizard-straight-through) never answer
 a check. A failed check does not stop the run. When the run reaches its end, it exits 3, and
@@ -263,8 +264,9 @@ In a terminal, each try that does not match leaves one line in the run log, such
 `↻ try 2 · 2s  ready = 2`, with the time since the poll started and the captures it made.
 The try that matches prints in full, then `↻ matched after 3 tries · 4s`. A try that
 stops, on an error, `fail`, the limit or Ctrl-C, prints in full, so you see why. While the
-poll runs, the plan pane shows whether a try is running or korin is waiting for the next one,
-and a bar of the time used against the limit. Without a live view, every try prints as it
+poll runs, the progress line shows the try, whether it is running or korin is waiting for the
+next one, and a bar of the time used against the limit: `try 3 · next in 7s · ██░░░░░░░░
+2m10s of 15m`. Without a live view, every try prints as it
 runs, under `↻ try N`.
 
 ```korin title="poll.korin"

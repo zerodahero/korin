@@ -1,0 +1,11 @@
+korin 1
+title "Check the release"
+
+param version required
+
+stage "Look"
+  read gh release view {version} --json name,body
+    expect missing      = exit 1
+    expect rate_limited = stderr ~ /rate  limit/
+    capture name = jq .name  |  ascii_downcase
+  note "Release  {version}:  ready."

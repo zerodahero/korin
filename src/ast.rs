@@ -33,8 +33,28 @@ impl Span {
 
 impl fmt::Debug for Span {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}..{}", self.start, self.end)
+        if SPAN_BLIND.get() {
+            f.write_str("_")
+        } else {
+            write!(f, "{}..{}", self.start, self.end)
+        }
     }
+}
+
+thread_local! {
+    /// While set, every [`Span`] prints as `_`, so two trees that differ only in where their
+    /// text sits print the same.
+    static SPAN_BLIND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Prints `value` with every span in it shown as `_`. `korin fmt` compares a file's tree
+/// before and after a change this way: equal output means the change moved text, not
+/// meaning.
+pub fn span_blind_debug(value: &impl fmt::Debug) -> String {
+    SPAN_BLIND.set(true);
+    let out = format!("{value:?}");
+    SPAN_BLIND.set(false);
+    out
 }
 
 impl From<Span> for miette::SourceSpan {

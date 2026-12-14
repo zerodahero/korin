@@ -53,7 +53,7 @@ comment.
 - **`require-enter`** makes gates and `confirm` read `y` and then Enter, instead of a
   single key.
 - **`color`** works like `--color`. With `auto`, `NO_COLOR` still turns color off.
-- **`icons`** picks the marks in the plan pane. `plain` uses `▶ ✓ ✗ ↷ ⚠`, which every font
+- **`icons`** picks the marks in the plan pane and the progress line. `plain` uses `▶ ✓ ✗ ↷ ⚠`, which every font
   has. `nerd` uses Nerd Font glyphs, for a terminal set up with one.
 - **`open`** names the program that `o` opens each kind of item with. See
   [Opening an item](cli.md#opening-an-item) for the kinds. A kind it leaves out opens in the

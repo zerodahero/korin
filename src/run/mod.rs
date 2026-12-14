@@ -11,7 +11,7 @@ mod pane;
 pub mod picker;
 pub mod process;
 pub use log::Tone;
-pub use pane::Mark;
+pub use pane::{Mark, Part};
 mod screen;
 
 use screen::Screen;
@@ -189,7 +189,7 @@ impl Ending {
 #[derive(Debug)]
 enum Block {
     /// A command: its `$` line, its output and its notes.
-    Command(CommandBlock),
+    Command(Box<CommandBlock>),
     /// Lines that print as they are, such as a `#` comment or a `↻` line.
     Lines(String),
 }
@@ -221,6 +221,8 @@ struct CommandBlock {
     exit: Option<log::Exit>,
     /// How many rows of `head` are the `$` line, before its notes.
     shell_rows: usize,
+    /// How long the command took, frozen when it ended.
+    took: Duration,
     /// What the command's `output` line says its output is.
     output: Option<crate::ast::OutputKind>,
 }
@@ -353,6 +355,8 @@ enum Key {
     Note,
     /// `b`: open the checks list to mark an earlier check again.
     Checks,
+    /// `?`: show every key the prompt takes, or only its answers again.
+    Help,
 }
 
 impl Key {
@@ -374,6 +378,7 @@ impl Key {
             Key::Fail => "x",
             Key::SkipCheck => "-",
             Key::Checks => "b",
+            Key::Help => "?",
         }
     }
 }
@@ -405,8 +410,41 @@ struct Keys {
 }
 
 impl Keys {
-    /// The hint after the question, such as `y/N · f full`, or after a pause.
-    fn hint(self, style: &Style<'_, '_>, view: View) -> String {
+    /// Whether the prompt takes keys beyond its answers and scrolling, which the short hint
+    /// leaves to `?`.
+    fn hidden(self) -> bool {
+        self.skip
+            || self.view
+            || self.legend
+            || self.values
+            || self.open
+            || self.reads
+            || self.checks
+    }
+
+    /// The hint after the question or the pause. The short hint names the answers, `↑↓
+    /// scroll` when the content overflows, and `? keys`, as `y/N · ? keys`. `expanded`
+    /// names every key, as `y/N · s skip · f full`.
+    fn hint(self, style: &Style<'_, '_>, view: View, expanded: bool) -> String {
+        if expanded || !self.hidden() {
+            return self.full_hint(style, view);
+        }
+        let mut parts = Vec::new();
+        if matches!(style, Style::Question(_)) {
+            parts.push("y/N");
+        }
+        if self.check {
+            parts.push("p pass · x fail · - skip · n note");
+        }
+        if self.scroll {
+            parts.push("↑↓ scroll");
+        }
+        parts.push("? keys");
+        parts.join(" · ")
+    }
+
+    /// Every key the prompt takes.
+    fn full_hint(self, style: &Style<'_, '_>, view: View) -> String {
         let mut parts = Vec::new();
         if matches!(style, Style::Question(_)) {
             parts.push("y/N".to_string());
@@ -459,6 +497,7 @@ impl Keys {
             [b'-', ..] if self.check => Some(Key::SkipCheck),
             [b'n' | b'N', ..] if self.check => Some(Key::Note),
             [b'b' | b'B', ..] if self.checks => Some(Key::Checks),
+            [b'?', ..] if self.hidden() => Some(Key::Help),
             [0x1b, b'[' | b'O', b'A', ..] | [b'k' | b'K', ..] if self.scroll => Some(Key::Up),
             [0x1b, b'[' | b'O', b'B', ..] | [b'j' | b'J', ..] if self.scroll => Some(Key::Down),
             _ => None,
@@ -478,6 +517,8 @@ impl Keys {
             "-" if self.check => Some(Key::SkipCheck),
             "n" | "N" if self.check => Some(Key::Note),
             "b" | "B" if self.checks => Some(Key::Checks),
+            // A `?` line asks again even with no hidden keys, so it never counts as No.
+            "?" => Some(Key::Help),
             "k" | "K" if self.scroll => Some(Key::Up),
             "j" | "J" if self.scroll => Some(Key::Down),
             _ => None,
@@ -581,6 +622,8 @@ struct Runner<'p> {
     stage_states: HashMap<usize, StageState>,
     /// How many times each `retry` stage was retried, by stage number.
     retries: HashMap<usize, usize>,
+    /// The stages whose rest was skipped. They still ended well.
+    rest_skipped: std::collections::HashSet<usize>,
     /// How much of each path and value the terminal shows. The toggle key switches it.
     view: Cell<View>,
     /// Values that name a directory, as path prefixes for the compact view: each name's
@@ -588,6 +631,8 @@ struct Runner<'p> {
     named: Vec<(Sym, String)>,
     /// Whether the compact view shows its legend: `<name> = <path>` lines. `l` switches it.
     legend: Cell<bool>,
+    /// Whether prompt hints name every key; `?` switches it for the rest of the run.
+    hints_full: Cell<bool>,
     /// While a preview draws, the prefix labels it shows, for the legend under it.
     legend_used: RefCell<Option<Vec<String>>>,
     /// The secret variables a `$` line has already explained, each named once per run.
@@ -600,6 +645,8 @@ struct Runner<'p> {
     building: Option<CommandBlock>,
     /// How the command that ends now ended, for its exit tag.
     last_exit: Option<log::Exit>,
+    /// How long the last command took.
+    last_took: Duration,
     /// Blocks a poll holds back until it knows a try's fate.
     scopes: log::Scopes<Block>,
     /// The outputs folded so far, oldest first, for the `o` picker.
@@ -790,15 +837,18 @@ impl<'p> Runner<'p> {
             current_step: None,
             stage_states: HashMap::new(),
             retries: HashMap::new(),
+            rest_skipped: std::collections::HashSet::new(),
             view: Cell::new(if tty { view } else { View::Full }),
             named: Vec::new(),
             legend: Cell::new(legend),
+            hints_full: Cell::new(false),
             legend_used: RefCell::new(None),
             announced_vars: HashSet::new(),
             records: Vec::new(),
             indented: Cell::new(false),
             building: None,
             last_exit: None,
+            last_took: Duration::ZERO,
             scopes: log::Scopes::default(),
             folded: RefCell::new(Vec::new()),
             polls: RefCell::new(Vec::new()),
@@ -862,33 +912,19 @@ impl<'p> Runner<'p> {
         if let Some(table) = self.checks.table(self.p) {
             self.journal.report(&table);
         }
-        self.say_summary(ending, run_started.elapsed());
-        if let Some(summary) = self.checks.summary(self.p) {
-            self.say(&format!("\n{summary}"));
-            self.journal.event("checks", json!({"summary": summary}));
-        }
-        if let Some((count, first)) = self.journal.failures() {
-            self.say(&format!(
-                "\n⚠ the journal is incomplete: {count} write(s) failed, first: {first}"
-            ));
-        }
-        match result {
+        let took = took_since(run_started);
+        // Every ending prints in one order: what stopped the run, the checks, warnings, the
+        // heading, the stage list when something went other than planned, and the journal.
+        let mut ended_with = None;
+        match &result {
             Ok(()) => {
-                let (name, report, sign, said) = if checks_failed {
-                    (
-                        "checks_failed",
-                        "\n**Completed, with failed checks.**",
-                        "✗",
-                        "completed, with failed checks",
-                    )
+                let (name, report) = if checks_failed {
+                    ("checks_failed", "\n**Completed, with failed checks.**")
                 } else {
-                    ("completed", "\n**Completed.**", "✓", "completed")
+                    ("completed", "\n**Completed.**")
                 };
                 self.journal.event("run_end", json!({"ending": name}));
                 self.journal.report(report);
-                self.say(&format!("\n{sign} {} {said}", self.p.title));
-                self.say_journal(checks_failed);
-                ending
             }
             Err(stop) if stop.ending == Ending::Ended => {
                 let name = if checks_failed {
@@ -900,24 +936,16 @@ impl<'p> Runner<'p> {
                     .event("run_end", json!({"ending": name, "message": stop.message}));
                 self.journal
                     .report(&format!("\n**Ended:** {}", stop.message));
-                self.screen.borrow_mut().clear_all();
-                let sign = if checks_failed { "✗" } else { "✓" };
-                self.say(&format!(
-                    "\n{sign} {} ended: {}",
-                    self.p.title,
-                    self.redactor.redact(&stop.message)
-                ));
-                self.say_journal(checks_failed);
-                ending
+                ended_with = Some(self.redactor.redact(&stop.message));
             }
             Err(stop) => {
-                let ending = match stop.ending {
+                let name = match stop.ending {
                     Ending::Cancelled => "cancelled",
                     _ => "failed",
                 };
                 self.journal.event(
                     "stop",
-                    json!({"ending": ending, "message": stop.message, "details": stop.details}),
+                    json!({"ending": name, "message": stop.message, "details": stop.details}),
                 );
                 self.journal
                     .report(&format!("\n**Stopped:** {}", stop.message));
@@ -936,18 +964,80 @@ impl<'p> Runner<'p> {
                         .collect(),
                 };
                 self.screen.borrow_mut().clear_all();
-                print_stop(self.opts.theme, &redacted, Some(&self.journal_shown()));
-                stop.ending
+                print_stop(self.opts.theme, &redacted, None);
             }
         }
+        if let Some(summary) = self.checks.summary(self.p) {
+            self.say(&format!("\n{summary}"));
+            self.journal.event("checks", json!({"summary": summary}));
+            if checks_failed {
+                self.say(&format!("  report: {}/report.md", self.journal_shown()));
+            }
+        }
+        if let Some((count, first)) = self.journal.failures() {
+            self.say(&format!(
+                "\n⚠ the journal is incomplete: {count} write(s) failed, first: {first}"
+            ));
+        }
+        self.say(&format!(
+            "\n{}",
+            self.heading(ending, ended_with.as_deref(), took)
+        ));
+        if self.exceptional(ending) {
+            self.say_stages(ending);
+        }
+        self.say(&format!("  journal: {}", self.journal_shown()));
+        ending
     }
 
-    /// The journal's path, and the report's when a check failed, since it holds the notes.
-    fn say_journal(&self, report: bool) {
-        self.say(&format!("  journal: {}", self.journal_shown()));
-        if report {
-            self.say(&format!("  report: {}/report.md", self.journal_shown()));
-        }
+    /// The end summary's first line: `✓ Release · 2 stages · 1s`, or the ending in its
+    /// color, as `✗ Release failed · exit 1 · 4s`. Exit 0 is not printed.
+    fn heading(&self, ending: Ending, ended: Option<&str>, took: Duration) -> String {
+        let title = self
+            .redactor
+            .redact(&render::escape_controls(&self.p.title));
+        let (sign, what) = match ending {
+            Ending::Completed => {
+                let done = self
+                    .p
+                    .stages
+                    .iter()
+                    .filter(|s| {
+                        matches!(self.stage_states.get(&s.number), Some(StageState::Done(_)))
+                    })
+                    .count();
+                let noun = if done == 1 { "stage" } else { "stages" };
+                ("✓", format!(" · {done} {noun}"))
+            }
+            Ending::Ended => ("✓", format!(" ended: {}", ended.unwrap_or_default())),
+            Ending::Failed => ("✗", " failed".into()),
+            Ending::Cancelled => ("■", " cancelled".into()),
+            Ending::ChecksFailed => match ended {
+                Some(message) => ("✗", format!(" ended: {message} · checks failed")),
+                None => ("✗", " completed, with failed checks".into()),
+            },
+        };
+        let code = ending.exit_code();
+        let exit = if code == 0 {
+            String::new()
+        } else {
+            format!(" · exit {code}")
+        };
+        format!("{sign} {title}{what}{exit} · {}", elapsed(took))
+    }
+
+    /// Whether the run went other than planned, so the end summary lists every stage: a
+    /// skip, a failure, a retry, a cancel or a failed check.
+    fn exceptional(&self, ending: Ending) -> bool {
+        matches!(
+            ending,
+            Ending::Failed | Ending::Cancelled | Ending::ChecksFailed
+        ) || !self.retries.is_empty()
+            || !self.rest_skipped.is_empty()
+            || self
+                .stage_states
+                .values()
+                .any(|state| matches!(state, StageState::Skipped))
     }
 
     /// After the last stage, a run whose checks hold a mark waits once more, so a mark
@@ -981,34 +1071,14 @@ impl<'p> Runner<'p> {
         Ok(())
     }
 
-    /// The plan pane's last state, kept in the run log as the run's summary: each stage with
-    /// how it ended and the time it took. Printed only once a stage has started or been
-    /// skipped.
-    fn say_summary(&self, ending: Ending, took: Duration) {
+    /// Each stage under the end summary's heading, with how it ended and the time it took.
+    /// Printed only once a stage has started or been skipped.
+    fn say_stages(&self, ending: Ending) {
         if self.stage_states.is_empty() {
             return;
         }
         let theme = self.opts.theme;
-        let word = match ending {
-            Ending::Completed => "done",
-            Ending::Ended => "ended",
-            Ending::Failed => "failed",
-            Ending::Cancelled => "cancelled",
-            Ending::ChecksFailed => "checks failed",
-        };
-        let head = format!(
-            "── {word} · {} · exit {} ",
-            elapsed(took),
-            ending.exit_code()
-        );
-        let fill = render::RULE_MAX
-            .min(self.width())
-            .saturating_sub(head.chars().count())
-            .max(2);
-        let mut lines = vec![
-            String::new(),
-            theme.faint(&format!("{head}{}", "─".repeat(fill))),
-        ];
+        let mut lines = Vec::new();
         let total = self.p.stages.len();
         for stage in self.p.preflight.iter().chain(self.p.stages.iter()) {
             let label = if stage.is_preflight() {
@@ -1023,10 +1093,13 @@ impl<'p> Runner<'p> {
             let label = self.redactor.redact(&label);
             let line = match self.stage_states.get(&stage.number) {
                 Some(StageState::Done(took)) => {
-                    let tail = match self.retries.get(&stage.number) {
-                        Some(n) => format!("{} · retried {n}×", elapsed(*took)),
-                        None => elapsed(*took),
-                    };
+                    let mut tail = elapsed(*took);
+                    if let Some(n) = self.retries.get(&stage.number) {
+                        tail = format!("{tail} · retried {n}×");
+                    }
+                    if self.rest_skipped.contains(&stage.number) {
+                        tail.push_str(" · rest skipped");
+                    }
                     theme.pane_stage(pane::Mark::Done, &label, &tail)
                 }
                 Some(StageState::Skipped) => {
@@ -1375,16 +1448,27 @@ impl<'p> Runner<'p> {
             .collect()
     }
 
-    /// With a live view, draws the plan pane under the run log: the stages that ended, the
-    /// current stage with the step running now, and the stages to come.
+    /// With a live view, draws the progress line between the run log and the live window:
+    /// the stage, the step running now, what comes next and the stage's time.
     fn update_pane(&self) {
         if !self.screen.borrow().live() {
             return;
         }
-        let plan = self.pane_plan();
-        let theme = self.opts.theme;
-        let lines = pane::fit(&plan, screen::height(), &|text| theme.faint(text));
+        let lines = self.progress_lines();
         self.screen.borrow_mut().set_pane(lines);
+    }
+
+    /// The plan pane's lines while a stage runs: the progress line, or none between stages
+    /// or on a tiny terminal.
+    fn progress_lines(&self) -> Vec<String> {
+        match self.progress() {
+            Some(progress) if screen::height() >= pane::TINY => {
+                let width = self.width().saturating_sub(1).max(1);
+                let parts = pane::progress_line(&progress, width);
+                vec![self.opts.theme.progress(&parts)]
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Shows what a prompt asks about, such as a gate's stage. In a live view it takes the
@@ -1493,61 +1577,37 @@ impl<'p> Runner<'p> {
         format!("{head}{}{tail}", "━".repeat(fill))
     }
 
-    /// The plan pane's content, themed, before it is fitted to the terminal.
-    fn pane_plan(&self) -> pane::Plan {
-        let theme = self.opts.theme;
-        let width = self.width().saturating_sub(1).max(20);
-        let total = self.p.stages.len();
-        let mut plan = pane::Plan::default();
-        let stages = self.p.preflight.iter().chain(self.p.stages.iter());
-        for stage in stages {
-            let label = if stage.is_preflight() {
-                format!("preflight · {}", render::escape_controls(&stage.title))
-            } else {
-                format!(
-                    "{}/{total} {}",
-                    stage.number,
-                    render::escape_controls(&stage.title)
-                )
-            };
-            let label = self.redactor.redact(&label);
-            match self.stage_states.get(&stage.number) {
-                Some(StageState::Running(_)) if stage.number == self.stage_now => {
-                    plan.current = Some(theme.pane_stage(pane::Mark::Current, &label, ""));
-                }
-                Some(StageState::Done(took)) => {
-                    plan.done
-                        .push(theme.pane_stage(pane::Mark::Done, &label, &elapsed(*took)));
-                }
-                Some(StageState::Skipped) => {
-                    plan.done
-                        .push(theme.pane_stage(pane::Mark::Skipped, &label, "skipped"));
-                }
-                Some(StageState::Failed | StageState::Running(_)) => {
-                    plan.done
-                        .push(theme.pane_stage(pane::Mark::Failed, &label, ""));
-                }
-                None => plan
-                    .later
-                    .push(theme.pane_stage(pane::Mark::Pending, &label, "")),
-            }
-        }
-        // The labels the pane's lines show, for its legend.
-        let mut used: Vec<String> = Vec::new();
-        if plan.current.is_some() {
-            let stage = self.p.stage(self.stage_now);
-            let current = self.current_step.as_deref().unwrap_or_default();
+    /// The progress line's content while a stage runs, or `None` between stages. Every text
+    /// in it is redacted.
+    fn progress(&self) -> Option<pane::Progress> {
+        let stage = self.p.stage(self.stage_now);
+        let Some(StageState::Running(started)) = self.stage_states.get(&stage.number) else {
+            return None;
+        };
+        let label = if stage.is_preflight() {
+            "preflight".to_string()
+        } else {
+            format!("{}/{}", stage.number, self.p.stages.len())
+        };
+        let current = self.current_step.as_deref().unwrap_or_default();
+        // The top-level step the running one sits in: `2.1.1` counts as `2.1`.
+        let top = stage
+            .steps
+            .iter()
+            .position(|s| current == s.id || current.starts_with(&format!("{}.", s.id)));
+        let mut progress = pane::Progress {
+            stage: label,
+            title: self.redactor.redact(&render::escape_controls(&stage.title)),
+            step: top.map(|at| (at + 1, stage.steps.len())),
+            id: (!current.is_empty()).then(|| current.to_string()),
+            elapsed: started.elapsed(),
+            ..pane::Progress::default()
+        };
+        // A guide shows no steps to come.
+        if self.p.mode != Mode::Guide && !current.is_empty() {
             let mut lines = Vec::new();
-            // A guide shows no preview, so its pane shows no steps to come either.
-            if self.p.mode == Mode::Guide {
-                if let Some(step) = find_step(&stage.steps, current) {
-                    render::step_lines(self.p, step, 2, self, None, &mut lines);
-                    lines.truncate(1);
-                }
-            } else {
-                for step in &stage.steps {
-                    render::step_lines(self.p, step, 2, self, None, &mut lines);
-                }
+            for step in &stage.steps {
+                render::step_lines(self.p, step, 2, self, None, &mut lines);
             }
             // Redaction runs on each step's whole text before it splits into rows, so a
             // secret that spans a line break is still found.
@@ -1561,83 +1621,33 @@ impl<'p> Runner<'p> {
                     .collect(),
             );
             let at = lines.iter().position(|l| l.id.as_deref() == Some(current));
-            let compact = self.view.get() == View::Compact;
-            // The ids take a column at the right edge; the steps' text gets what is left.
-            let budget = render::id_budget(&self.id_columns, &lines, width);
-            let text_width = budget.unwrap_or(width);
-            for (index, line) in lines.iter().enumerate() {
-                let text = if compact {
-                    crate::view::cut_lines(&line.text, text_width)
+            let next = at.and_then(|at| lines[at + 1..].iter().find(|l| l.id.is_some()));
+            if let Some(next) = next {
+                let text = if self.view.get() == View::Compact {
+                    crate::view::cut_lines(&next.text, self.width())
                 } else {
-                    line.text.clone()
+                    next.text.clone()
                 };
-                for label in legend_labels(&text) {
-                    if !used.contains(&label) {
-                        used.push(label);
-                    }
-                }
-                let text = pane::clip(&text, text_width);
-                let mark = match at {
-                    Some(at) if index == at => pane::Mark::Current,
-                    Some(at) if index < at && line.id.is_some() => pane::Mark::Done,
-                    _ if line.id.is_some() => pane::Mark::Pending,
-                    _ => pane::Mark::None,
-                };
-                let mut row = theme.pane_step(mark, &text);
-                if let (Some(_), Some(id)) = (budget, &line.id) {
-                    let id = self.id_columns.pad(id);
-                    let gap = width.saturating_sub(screen::display_width(&row) + id.len());
-                    if gap >= 2 {
-                        row.push_str(&" ".repeat(gap));
-                        row.push_str(&theme.faint(&id));
-                    }
-                }
-                plan.steps.push(row);
-            }
-            plan.at = at;
-            if let Some(track) = self.polls.borrow().last() {
-                let now = Instant::now();
-                let view = pane::PollView {
-                    attempt: track.attempt,
-                    elapsed: now.saturating_duration_since(track.started),
-                    limit: track.deadline.saturating_duration_since(track.started),
-                    phase: match (track.try_started, track.wake) {
-                        (Some(at), _) => pane::Phase::Running(now.saturating_duration_since(at)),
-                        (None, wake) => pane::Phase::Waiting(
-                            wake.map_or(Duration::ZERO, |w| w.saturating_duration_since(now)),
-                        ),
-                    },
-                    last: track.last.clone(),
-                };
-                let (state, bar) = pane::poll_lines(&view);
-                let state = pane::clip(&self.redactor.redact(&state), width.saturating_sub(8));
-                plan.status = vec![
-                    theme.poll_state(&state),
-                    theme.faint(&format!("        {bar}")),
-                ];
+                let (mutates, text) = crate::theme::next_step(&text);
+                progress.next = Some(text);
+                progress.next_mutates = mutates;
             }
         }
-        if self.legend_on() {
-            // Every name known so far, then every other label the pane's lines use.
-            let mut labels: Vec<String> = self
-                .named
-                .iter()
-                .map(|(sym, _)| format!("<{}>", self.p.sym(*sym).name))
-                .collect();
-            for label in used {
-                if !labels.contains(&label) {
-                    labels.push(label);
-                }
-            }
-            let entries: Vec<(String, String)> = labels
-                .into_iter()
-                .filter_map(|label| Some((label.clone(), self.legend_path(&label)?)))
-                .collect();
-            if !entries.is_empty() {
-                plan.legend = Some(theme.legend(&entries, Some(width)));
-            }
+        if let Some(track) = self.polls.borrow().last() {
+            let now = Instant::now();
+            progress.poll = Some(pane::PollView {
+                attempt: track.attempt,
+                elapsed: now.saturating_duration_since(track.started),
+                limit: track.deadline.saturating_duration_since(track.started),
+                phase: match (track.try_started, track.wake) {
+                    (Some(at), _) => pane::Phase::Running(now.saturating_duration_since(at)),
+                    (None, wake) => pane::Phase::Waiting(
+                        wake.map_or(Duration::ZERO, |w| w.saturating_duration_since(now)),
+                    ),
+                },
+            });
         }
-        plan
+        Some(progress)
     }
 
     /// The intro, shaped like a shell prompt: the wizard, where it runs, then the command.
@@ -2158,13 +2168,20 @@ impl<'p> Runner<'p> {
         let Some(why) = self.skipped.get(&stage.number).cloned() else {
             let result = self.stage(stage);
             // A stage still running here ended early: it failed, or the operator skipped it.
-            if let Some(StageState::Running(_)) = self.stage_states.get(&stage.number) {
-                let state = if result.is_err() {
-                    StageState::Failed
-                } else {
-                    StageState::Skipped
-                };
-                self.stage_states.insert(stage.number, state);
+            // One that never started was skipped at its gate.
+            match self.stage_states.get(&stage.number) {
+                Some(StageState::Running(_)) => {
+                    let state = if result.is_err() {
+                        StageState::Failed
+                    } else {
+                        StageState::Skipped
+                    };
+                    self.stage_states.insert(stage.number, state);
+                }
+                None if result.is_ok() => {
+                    self.stage_states.insert(stage.number, StageState::Skipped);
+                }
+                _ => {}
             }
             return result;
         };
@@ -2763,7 +2780,7 @@ impl<'p> Runner<'p> {
                 scroll: self.pane_below.get().is_some(),
                 ..keys
             };
-            let hint = keys.hint(style, self.view.get());
+            let hint = keys.hint(style, self.view.get(), self.hints_full.get());
             let prompt = match style {
                 Style::Question(question) | Style::Check(question) => {
                     self.opts.theme.question(&question(self), &hint)
@@ -2821,9 +2838,13 @@ impl<'p> Runner<'p> {
                 Some(key)
             };
             match key {
-                Some(toggle @ (Key::ToggleView | Key::ToggleLegend | Key::Up | Key::Down)) => {
+                Some(
+                    toggle
+                    @ (Key::ToggleView | Key::ToggleLegend | Key::Help | Key::Up | Key::Down),
+                ) => {
                     match toggle {
                         Key::ToggleView => self.view.set(self.view.get().toggled()),
+                        Key::Help => self.hints_full.set(!self.hints_full.get()),
                         Key::ToggleLegend => self.legend.set(!self.legend.get()),
                         // Half a page a key: each new prompt ignores keys for a moment, so
                         // a line a key would be slow.
@@ -3001,7 +3022,6 @@ impl<'p> Runner<'p> {
         } else {
             format!("s{}", stage.number)
         };
-        let before = self.seq;
         let started = Instant::now();
         self.stage_states
             .insert(stage.number, StageState::Running(started));
@@ -3020,30 +3040,18 @@ impl<'p> Runner<'p> {
         };
         if ended_well {
             self.stage_states
-                .insert(stage.number, StageState::Done(started.elapsed()));
+                .insert(stage.number, StageState::Done(took_since(started)));
         }
         if let Err(stop) = &result
             && stop.skip_rest
         {
             self.say(&format!("↷ the rest of {} was skipped", stage.name()));
+            self.rest_skipped.insert(stage.number);
             self.indented.set(false);
             return Ok(());
         }
         result?;
-        // The stage-end line.
-        let commands = self.seq - before;
-        let tail = match commands {
-            0 => String::new(),
-            1 => " · 1 command".into(),
-            n => format!(" · {n} commands"),
-        };
-        let done = if stage.is_preflight() {
-            "preflight".to_string()
-        } else {
-            format!("stage {}", stage.number)
-        };
-        let took = elapsed(started.elapsed());
-        self.say(&format!("✓ {done} done{tail} · {took}"));
+        // A stage that ends well needs no line: the next banner, or the end summary, says it.
         self.indented.set(false);
         Ok(())
     }
@@ -3992,6 +4000,7 @@ impl<'p> Runner<'p> {
         let args: Vec<String> = argv[1..].to_vec();
 
         let mut limited_by_poll = false;
+        let ran = Instant::now();
         let (status, stdout, stderr, cancelled, escaped) = if command.kind
             == CommandKind::Interactive
         {
@@ -4079,16 +4088,36 @@ impl<'p> Runner<'p> {
                         .collect()
                 })
                 .unwrap_or_default();
-            if live && !stream {
-                let mut lines = head.clone();
-                lines.push(theme.faint("  output held until its secret captures resolve"));
-                screen.borrow_mut().set_window(lines, true);
-            }
             let cols = self.width().saturating_sub(3).max(20);
             let pad = self.pad();
+            let shell_rows = self.building.as_ref().map_or(0, |b| b.shell_rows);
+            let width = self.width();
+            let command_started = Instant::now();
             let mut first: Vec<String> = Vec::new();
             let mut count = 0;
-            let mut tail: std::collections::VecDeque<String> = std::collections::VecDeque::new();
+            // The newest lines of output, dim; for a secret-producing command, the line that
+            // says its output is held.
+            let tail: RefCell<std::collections::VecDeque<String>> = RefCell::default();
+            if !stream {
+                tail.borrow_mut()
+                    .push_back(theme.faint("  output held until its secret captures resolve"));
+            }
+            // The live window: the `$` head, with the command's time once it passes a
+            // second, then the tail.
+            let window = || {
+                let mut lines =
+                    clocked_head(&head, shell_rows, took_since(command_started), width, theme);
+                let head_rows = lines.len();
+                lines.extend(tail.borrow().iter().cloned());
+                (lines, head_rows)
+            };
+            let draw = |now: bool| {
+                let (lines, head_rows) = window();
+                screen.borrow_mut().set_window(lines, head_rows, now);
+            };
+            if live && !stream {
+                draw(true);
+            }
             let mut partial = [String::new(), String::new()];
             let mut feed = |is_err: bool, whole: &str, now: bool| {
                 let kind = if is_err {
@@ -4104,14 +4133,13 @@ impl<'p> Runner<'p> {
                     if first.len() < log::HEAD.max(log::FOLD_AT) {
                         first.push(line.to_string());
                     }
+                    let mut tail = tail.borrow_mut();
                     if tail.len() == log::WINDOW {
                         tail.pop_front();
                     }
-                    tail.push_back(format!("{pad}{}", theme.output(&pane::clip(line, cols))));
+                    tail.push_back(format!("{pad}{}", theme.faint(&pane::clip(line, cols))));
                 }
-                let mut lines = head.clone();
-                lines.extend(tail.iter().cloned());
-                screen.borrow_mut().set_window(lines, now);
+                draw(now);
             };
             let mut on_output = |is_err: bool, chunk: &[u8]| {
                 if stream {
@@ -4137,16 +4165,22 @@ impl<'p> Runner<'p> {
                     }
                 }
             };
-            // While a poll runs a try, its pane line counts the try's time.
+            // Both clocks tick, even for a silent command: the stage's on the progress line,
+            // and the command's on its `$` head. A poll's try counts faster.
             let this: &Self = self;
-            let mut pane_drawn = Instant::now();
+            let mut ticked = Instant::now();
             let mut on_tick = || {
-                if live
-                    && !this.polls.borrow().is_empty()
-                    && pane_drawn.elapsed() >= Duration::from_millis(500)
-                {
-                    this.update_pane();
-                    pane_drawn = Instant::now();
+                let every = if this.polls.borrow().is_empty() {
+                    Duration::from_secs(1)
+                } else {
+                    Duration::from_millis(500)
+                };
+                if live && ticked.elapsed() >= every {
+                    // Both clocks in one frame.
+                    let (lines, head_rows) = window();
+                    let pane = this.progress_lines();
+                    screen.borrow_mut().set_live(pane, lines, head_rows);
+                    ticked = Instant::now();
                 }
                 screen.borrow_mut().flush_window();
             };
@@ -4192,6 +4226,7 @@ impl<'p> Runner<'p> {
                 finished.escaped,
             )
         };
+        self.last_took = took_since(ran);
         // Output can hold secrets; zero it when it is dropped, on every exit path.
         let stdout = Zeroizing::new(stdout);
         let stderr = Zeroizing::new(stderr);
@@ -4820,8 +4855,9 @@ impl<'p> Runner<'p> {
                 label,
                 ..CommandBlock::default()
             });
-            let lines = head.split('\n').map(str::to_string).collect();
-            self.screen.borrow_mut().set_window(lines, true);
+            let lines: Vec<String> = head.split('\n').map(str::to_string).collect();
+            let head_rows = lines.len();
+            self.screen.borrow_mut().set_window(lines, head_rows, true);
         } else {
             self.screen.borrow_mut().print(&format!("{head}\n"));
         }
@@ -4876,21 +4912,35 @@ impl<'p> Runner<'p> {
     /// log, or to the poll try that holds it.
     fn finish_command(&mut self, ok: bool) {
         let exit = self.last_exit.take();
+        let took = self.last_took;
         let Some(mut block) = self.building.take() else {
             // The `$` line printed before the command ran, so the tag takes a line of its own.
-            // Exit 0 needs none.
-            if let Some(exit) = exit.filter(|exit| *exit != log::Exit::Ok) {
-                let theme = self.opts.theme;
-                let tag = theme.exit_tag(exit.tone(), &exit.tag());
-                let pad = self.pad();
-                self.screen.borrow_mut().print(&format!("{pad}{tag}\n"));
+            // Exit 0 needs none. In a live view, an interactive command's line says its time.
+            let theme = self.opts.theme;
+            let pad = self.pad();
+            let line = match &exit {
+                Some(exit) if self.screen.borrow().live() => match exit.status(took) {
+                    (None, None) => None,
+                    (tag, time) => {
+                        let text: Vec<String> = tag.into_iter().chain(time).collect();
+                        Some(theme.exit_tag(exit.tone(), &text.join(" · ")))
+                    }
+                },
+                Some(exit) if *exit != log::Exit::Ok => {
+                    Some(theme.exit_tag(exit.tone(), &exit.tag()))
+                }
+                _ => None,
+            };
+            if let Some(line) = line {
+                self.screen.borrow_mut().print(&format!("{pad}{line}\n"));
             }
             return;
         };
         block.ok = ok;
         block.exit = exit;
-        self.screen.borrow_mut().set_window(Vec::new(), true);
-        self.emit(Block::Command(block), false);
+        block.took = took;
+        self.screen.borrow_mut().set_window(Vec::new(), 0, true);
+        self.emit(Block::Command(Box::new(block)), false);
     }
 
     /// Prints a block into the run log. `full` shows every command's output, as for a unit
@@ -4910,7 +4960,7 @@ impl<'p> Runner<'p> {
         let pad = self.pad();
         let mode = log::mode(block.ok, full, block.lines);
         // Exit 0 needs no tag: the green `$` says it. Any other ending gets one.
-        let tag = block
+        let mut tag = block
             .exit
             .as_ref()
             .filter(|exit| **exit != log::Exit::Ok)
@@ -4924,6 +4974,24 @@ impl<'p> Runner<'p> {
             ),
             None => block.head.clone(),
         };
+        // The ending and the time go at the right edge of the last `$` row, never on a note
+        // under it. Without room there, the tag goes where it always did.
+        let mut on_head = false;
+        if let Some(exit) = &block.exit {
+            let (status_tag, time) = exit.status(block.took);
+            if let Some(status) =
+                theme.exit_status(exit.tone(), status_tag.as_deref(), time.as_deref())
+            {
+                let mut rows: Vec<String> = head.split('\n').map(str::to_string).collect();
+                let at = block.shell_rows.clamp(1, rows.len()) - 1;
+                if let Some(placed) = at_right_edge(&rows[at], &status, self.width()) {
+                    rows[at] = placed;
+                    head = rows.join("\n");
+                    on_head = true;
+                    tag = None;
+                }
+            }
+        }
         if block.lines == 0
             && let Some(tag) = &tag
         {
@@ -5006,7 +5074,7 @@ impl<'p> Runner<'p> {
         }
         if shown < block.lines {
             let status = match (&block.exit, mode) {
-                (Some(exit), log::Mode::Folded) if *exit != log::Exit::Ok => {
+                (Some(exit), log::Mode::Folded) if *exit != log::Exit::Ok && !on_head => {
                     format!("{} · ", exit.tag())
                 }
                 _ => String::new(),
@@ -5508,24 +5576,45 @@ fn legend_labels(text: &str) -> Vec<String> {
     out
 }
 
-/// The step with this id, inside blocks and templates too.
-fn find_step<'s>(steps: &'s [Step], id: &str) -> Option<&'s Step> {
-    for step in steps {
-        if step.id == id {
-            return Some(step);
-        }
-        let inner = match &step.kind {
-            StepKind::When { body, .. }
-            | StepKind::Each { body, .. }
-            | StepKind::Poll { body, .. }
-            | StepKind::Call { body, .. } => find_step(body, id),
-            _ => None,
-        };
-        if inner.is_some() {
-            return inner;
-        }
+/// The `$` head of a running command, with its running time at the right edge of its last
+/// shell row once it passes a second. A row with no room keeps the time off.
+fn clocked_head(
+    head: &[String],
+    shell_rows: usize,
+    took: Duration,
+    width: usize,
+    theme: Theme,
+) -> Vec<String> {
+    let mut lines = head.to_vec();
+    if shell_rows == 0 {
+        return lines;
     }
-    None
+    if let (Some(row), Some(time)) = (lines.get_mut(shell_rows - 1), log::took_text(took))
+        && let Some(placed) = at_right_edge(row, &theme.faint(&time), width)
+    {
+        *row = placed;
+    }
+    lines
+}
+
+/// `row` with `status` at the terminal's right edge, two columns clear of its text at least,
+/// or `None` when the row has no room for it. The last column stays free, so the row never
+/// wraps.
+fn at_right_edge(row: &str, status: &str, width: usize) -> Option<String> {
+    let used = screen::display_width(row);
+    let wide = screen::display_width(status);
+    let room = width.saturating_sub(1);
+    (used + 2 + wide <= room).then(|| format!("{row}{}{status}", " ".repeat(room - used - wide)))
+}
+
+/// The time since `started`. A debug build run with `KORIN_TEST_ELAPSED=0`, as the docs
+/// transcripts are, counts none, so a transcript never depends on the machine's speed.
+fn took_since(started: Instant) -> Duration {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("KORIN_TEST_ELAPSED").is_some_and(|v| v == "0") {
+        return Duration::ZERO;
+    }
+    started.elapsed()
 }
 
 /// A duration as the pane shows it: `3s`, `3m40s`, `1h02m`.
@@ -6375,6 +6464,99 @@ fn captured_lines(captured: &[(String, String)]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_hint_names_the_answers_and_question_mark() {
+        let gate = Keys {
+            view: true,
+            legend: true,
+            values: true,
+            skip: true,
+            reads: true,
+            ..Keys::default()
+        };
+        let ask = |r: &Runner<'_>| -> String {
+            let _ = r;
+            String::new()
+        };
+        let question = Style::Question(&ask);
+        assert_eq!(gate.hint(&question, View::Compact, false), "y/N · ? keys");
+        assert_eq!(
+            gate.hint(&question, View::Compact, true),
+            "y/N · Y all reads · s skip · v values · f full · l legend"
+        );
+        let scrolling = Keys {
+            scroll: true,
+            ..gate
+        };
+        assert_eq!(
+            scrolling.hint(&question, View::Compact, false),
+            "y/N · ↑↓ scroll · ? keys"
+        );
+        let check = Keys {
+            check: true,
+            ..gate
+        };
+        assert_eq!(
+            check.hint(&Style::Check(&ask), View::Compact, false),
+            "p pass · x fail · - skip · n note · ? keys"
+        );
+        assert_eq!(
+            gate.hint(&Style::Pause("continue"), View::Compact, false),
+            "? keys"
+        );
+        // Nothing hidden: no `?`.
+        let plain = Keys::default();
+        assert_eq!(
+            plain.hint(&Style::Pause("open"), View::Compact, false),
+            "Ctrl-C cancel"
+        );
+        assert_eq!(plain.hint(&question, View::Compact, false), "y/N");
+    }
+
+    #[test]
+    fn question_mark_is_a_key_only_with_hidden_keys_and_always_a_line() {
+        let gate = Keys {
+            view: true,
+            ..Keys::default()
+        };
+        assert_eq!(gate.key_for_bytes(b"?"), Some(Key::Help));
+        assert_eq!(Keys::default().key_for_bytes(b"?"), None);
+        assert_eq!(gate.key_for_line("?"), Some(Key::Help));
+        assert_eq!(Keys::default().key_for_line("?"), Some(Key::Help));
+    }
+
+    #[test]
+    fn a_status_fits_at_the_right_edge_or_not_at_all() {
+        // 80 columns: the last stays free, and two clear the row's text.
+        let status = "exit 22 · 3.4s";
+        let fits = "x".repeat(79 - 2 - status.chars().count());
+        let placed = at_right_edge(&fits, status, 80).unwrap();
+        assert_eq!(placed, format!("{fits}  {status}"));
+        assert_eq!(screen::display_width(&placed), 79);
+        let short = format!("{fits}x");
+        assert_eq!(at_right_edge(&short, status, 80), None);
+        // Color takes no columns.
+        let colored = format!("\x1b[31m{fits}\x1b[0m");
+        assert!(at_right_edge(&colored, status, 80).is_some());
+    }
+
+    #[test]
+    fn a_status_says_the_ending_and_the_time_past_a_second() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert_eq!(log::Exit::Ok.status(ms(900)), (None, None));
+        assert_eq!(log::Exit::Ok.status(ms(3450)), (None, Some("3.4s".into())));
+        assert_eq!(
+            log::Exit::Failed(22).status(ms(200)),
+            (Some("exit 22".into()), None)
+        );
+        assert_eq!(
+            log::Exit::Failed(22).status(ms(12_300)),
+            (Some("exit 22".into()), Some("12s".into()))
+        );
+        assert_eq!(log::took_text(ms(130_000)).as_deref(), Some("2m10s"));
+    }
 
     /// A wizard with one stage that reads `s.env`.
     fn env_program(dir: &Path) -> Program {

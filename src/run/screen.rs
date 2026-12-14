@@ -1,16 +1,24 @@
 //! The live view of a run in a terminal.
 //!
 //! The run log scrolls into the terminal's own scrollback, like a shell session. Under it
-//! sits the plan pane: the current stage with the step running now, which korin erases and
-//! draws again around every print, so it always sits under the newest output.
+//! sits the live region, which korin erases and draws again around every print: a rule, the
+//! plan pane (one progress line while a stage runs; a gate's preview or a dialog at a
+//! prompt), then the live window, so the running command and its newest output are always
+//! the last lines on screen.
 //!
-//! Erasing moves the cursor up by a count of terminal rows, so every count must be exact.
+//! A redraw never blanks the region first: it moves the cursor up to the region's first row,
+//! writes each new row over the old one and clears what is left of it, then clears what is
+//! left below. The whole frame goes out in one write, as a synchronized update with the
+//! cursor hidden, so the terminal never shows half a frame.
+//!
+//! Moving up counts terminal rows, so every count must be exact.
 //! The view therefore writes whole lines only, and works out how many rows each line wraps
 //! onto. It never erases more rows than the terminal shows: rows that scrolled off the top
 //! cannot be reached, and moving up past them would overwrite other lines.
 //!
 //! When the view is not live (no terminal, or no color), every print goes straight to stdout.
 
+use std::fmt::Write as _;
 use std::io::Write as _;
 use std::sync::OnceLock;
 
@@ -19,13 +27,17 @@ use unicode_width::UnicodeWidthStr as _;
 
 use crate::theme::Theme;
 
+#[allow(clippy::struct_excessive_bools)] // independent switches of the view, not a state machine
 pub struct Screen {
     live: bool,
     /// The plan pane's lines, already themed and fitted, without trailing newlines.
     pane: Vec<String>,
     /// The live window's lines: the command running now and the tail of its output. It sits
-    /// above the pane, and both are erased and drawn together.
+    /// under the pane, and both are erased and drawn together.
     window: Vec<String>,
+    /// How many of the window's first lines are the command's head, which stays when the
+    /// terminal is short; its output gives up rows first.
+    window_head: usize,
     /// When the window was last drawn, so fast output redraws it only now and then.
     window_drawn: Option<std::time::Instant>,
     /// Whether the window changed since it was last drawn.
@@ -45,6 +57,10 @@ pub struct Screen {
     /// Whether a prompt is about to show under the pane, in a box whose top border is the
     /// live region's last line.
     boxed: bool,
+    /// What the next write sends: a frame is built here and goes out at once.
+    out: String,
+    /// Whether the cursor went back up over a drawn region that the next frame overwrites.
+    rewound: bool,
 }
 
 impl Screen {
@@ -54,6 +70,7 @@ impl Screen {
             theme,
             pane: Vec::new(),
             window: Vec::new(),
+            window_head: 0,
             window_drawn: None,
             window_pending: false,
             pane_rows: None,
@@ -62,6 +79,8 @@ impl Screen {
             dialog: Vec::new(),
             saved: Vec::new(),
             boxed: false,
+            out: String::new(),
+            rewound: false,
         }
     }
 
@@ -111,8 +130,8 @@ impl Screen {
             self.show_dialog();
             return;
         }
-        self.hide();
-        print!("{text}");
+        self.rewind();
+        self.out.push_str(&overwriting(text, width()));
         let added = rows(text, width());
         if let Some(count) = &mut self.since_mark {
             *count += added;
@@ -130,25 +149,42 @@ impl Screen {
             self.show();
             return;
         }
-        self.hide();
+        self.rewind();
         self.pane = lines;
         self.show();
     }
 
-    /// Replaces the live window's lines. Redraws at most every 50 ms unless `now`, so fast
-    /// output does not flood the terminal; a skipped redraw shows with the next one.
-    pub fn set_window(&mut self, lines: Vec<String>, now: bool) {
+    /// Replaces the pane and the window together, in one frame, as the clock does each
+    /// second.
+    pub fn set_live(&mut self, pane: Vec<String>, window: Vec<String>, head: usize) {
+        if !self.live || (pane == self.pane && window == self.window) {
+            return;
+        }
+        self.pane = pane;
+        self.window = window;
+        self.window_head = head;
+        self.window_drawn = Some(std::time::Instant::now());
+        self.window_pending = false;
+        self.rewind();
+        self.show();
+    }
+
+    /// Replaces the live window's lines, the first `head` of which are the command's head.
+    /// Redraws at most every 50 ms unless `now`, so fast output does not flood the terminal;
+    /// a skipped redraw shows with the next one.
+    pub fn set_window(&mut self, lines: Vec<String>, head: usize, now: bool) {
         if !self.live || lines == self.window {
             return;
         }
         self.window = lines;
+        self.window_head = head;
         let due = self
             .window_drawn
             .is_none_or(|at| at.elapsed() >= std::time::Duration::from_millis(50));
         if now || due {
             self.window_drawn = Some(std::time::Instant::now());
             self.window_pending = false;
-            self.hide();
+            self.rewind();
             self.show();
         } else {
             self.window_pending = true;
@@ -164,19 +200,43 @@ impl Screen {
         if self.live && due && stale {
             self.window_drawn = Some(std::time::Instant::now());
             self.window_pending = false;
-            self.hide();
+            self.rewind();
             self.show();
         }
     }
 
     /// Erases the pane from the screen. The next print draws it again.
     pub fn hide(&mut self) {
+        self.rewind();
+        if self.rewound {
+            self.out.push_str("\x1b[J");
+            self.rewound = false;
+        }
+        self.emit();
+    }
+
+    /// Moves the cursor back to the drawn region's first row, for the next frame to write
+    /// over it. Nothing is erased yet, so the terminal never shows the region blank.
+    fn rewind(&mut self) {
         if let Some(rows) = self.pane_rows.take()
             && rows > 0
         {
-            print!("\x1b[{rows}A\x1b[J");
-            flush();
+            write!(self.out, "\x1b[{rows}A").unwrap();
+            self.rewound = true;
         }
+    }
+
+    /// Sends what was built in one write, as a synchronized update with the cursor hidden.
+    /// A terminal that does not know the update's mode ignores it.
+    fn emit(&mut self) {
+        if self.out.is_empty() {
+            return;
+        }
+        let frame = format!("\x1b[?2026h\x1b[?25l{}\x1b[?25h\x1b[?2026l", self.out);
+        self.out.clear();
+        let mut stdout = std::io::stdout().lock();
+        let _ = stdout.write_all(frame.as_bytes());
+        let _ = stdout.flush();
     }
 
     /// Erases the pane and the window and forgets both, as at the end of a stage or a run.
@@ -255,7 +315,7 @@ impl Screen {
             start -= 1;
         }
         let lines = self.dialog[start..].to_vec();
-        self.hide();
+        self.rewind();
         self.pane = lines;
         self.show();
     }
@@ -300,19 +360,31 @@ impl Screen {
         if self.pane_rows.is_some()
             || (self.pane.is_empty() && self.window.is_empty() && !self.boxed)
         {
+            // Nothing to draw: what is left of an overwritten region goes.
+            if self.rewound {
+                self.out.push_str("\x1b[J");
+                self.rewound = false;
+            }
+            self.emit();
             return;
         }
         let cols = width();
-        // The runner fits the pane to a third of the terminal; this only guards the rule
-        // that the window and the pane are never taller than the screen. The window gives
-        // up rows first, its oldest lines first.
+        // The window and the pane are never taller than the screen. The window's output
+        // gives up rows first, its oldest lines first; its head stays.
         let budget = height().saturating_sub(if self.boxed { 3 } else { 2 });
         let row_count = |line: &String| rows(&format!("{line}\n"), cols);
         let pane_rows: usize = self.pane.iter().map(row_count).sum();
-        let mut window_room = budget.saturating_sub(pane_rows + 1);
-        let mut start = self.window.len();
-        while start > 0 && row_count(&self.window[start - 1]) <= window_room {
-            window_room -= row_count(&self.window[start - 1]);
+        let mut room = budget.saturating_sub(pane_rows + 1);
+        let head_count = self.window_head.min(self.window.len());
+        let mut head_end = 0;
+        while head_end < head_count && row_count(&self.window[head_end]) <= room {
+            room -= row_count(&self.window[head_end]);
+            head_end += 1;
+        }
+        let output = &self.window[head_count..];
+        let mut start = output.len();
+        while start > 0 && row_count(&output[start - 1]) <= room {
+            room -= row_count(&output[start - 1]);
             start -= 1;
         }
         // A rule across the terminal sets the live region apart from the run log above it.
@@ -323,8 +395,9 @@ impl Screen {
         let mut text = String::new();
         let mut used = 0;
         for line in std::iter::once(&rule)
-            .chain(&self.window[start..])
             .chain(&self.pane)
+            .chain(&self.window[..head_end])
+            .chain(&output[start..])
             .chain(top.iter())
         {
             let line_rows = row_count(line);
@@ -335,8 +408,13 @@ impl Screen {
             text.push_str(line);
             text.push('\n');
         }
-        print!("{text}");
-        flush();
+        self.out.push_str(&overwriting(&text, cols));
+        if self.rewound {
+            // Rows of the old region below the new one, and a box's bottom border.
+            self.out.push_str("\x1b[J");
+            self.rewound = false;
+        }
+        self.emit();
         self.pane_rows = Some(used);
     }
 }
@@ -345,6 +423,31 @@ impl Drop for Screen {
     fn drop(&mut self) {
         self.clear_all();
     }
+}
+
+/// Whole lines that clear the rest of the row each ends on, so they can be written over
+/// older rows. A line that fills its last row has nothing left to clear, and a clear there
+/// would take its last character, where the cursor waits to wrap. A tab or a carriage
+/// return moves over old text without replacing it, so a line with one clears its row
+/// first.
+fn overwriting(text: &str, cols: usize) -> String {
+    let mut out = String::with_capacity(text.len() + 64);
+    for line in text.split_inclusive('\n') {
+        let Some(body) = line.strip_suffix('\n') else {
+            out.push_str(line);
+            continue;
+        };
+        if body.contains(['\t', '\r']) {
+            out.push_str("\x1b[2K");
+        }
+        out.push_str(body);
+        let wide = body.split('\r').map(display_width).max().unwrap_or(0);
+        if wide == 0 || wide % cols.max(1) != 0 {
+            out.push_str("\x1b[K");
+        }
+        out.push('\n');
+    }
+    out
 }
 
 fn flush() {
@@ -397,6 +500,20 @@ pub fn display_width(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_line_clears_the_rest_of_its_row_unless_it_fills_it() {
+        assert_eq!(overwriting("ab\n", 4), "ab\x1b[K\n");
+        assert_eq!(overwriting("abcd\n", 4), "abcd\n");
+        assert_eq!(overwriting("abcde\n", 4), "abcde\x1b[K\n");
+        assert_eq!(overwriting("\n", 4), "\x1b[K\n");
+        assert_eq!(overwriting("a\tb\n", 20), "\x1b[2Ka\tb\x1b[K\n");
+        // Color takes no columns.
+        assert_eq!(
+            overwriting("\x1b[1mabcd\x1b[0m\n", 4),
+            "\x1b[1mabcd\x1b[0m\n"
+        );
+    }
 
     #[test]
     fn rows_count_wrapping_tabs_escapes_and_returns() {

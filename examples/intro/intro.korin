@@ -1,7 +1,7 @@
 korin 1
 title "RDS snapshot and restore rehearsal"
-gates mutating            # optional; default `all` (see Gates)
-allow aws                 # optional; only these executables may run
+gates mutating # optional; default `all` (see Gates)
+allow aws # optional; only these executables may run
 
 use aws
 use rds
@@ -9,7 +9,7 @@ use "./lib/local.korin"
 
 param cluster required
 param scratch = "{cluster}-rehearsal"
-param db_password secret   # prompted with hidden input if not passed
+param db_password secret # prompted with hidden input if not passed
 
 stage "Identity"
   aws.identity() as me

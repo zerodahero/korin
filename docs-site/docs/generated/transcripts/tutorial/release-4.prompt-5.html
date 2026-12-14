@@ -8,7 +8,6 @@
 <span class="k-green k-bold">$</span> <span class="k-bold">git</span> status <span class="k-blue">--porcelain</span>
     <span class="k-border">→</span> <span class="k-teal">changes</span> <span class="k-border">=</span> <span class="k-cyan">""</span>
   <span class="k-accent k-italic">▌ On main, with a clean working tree.</span>
-  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 2 commands · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">2/4</span> <span class="k-bold">Choose the version</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
 <span class="k-green k-bold">$</span> <span class="k-bold">git</span> ls-remote <span class="k-border">\</span>
@@ -31,15 +30,13 @@
   aeb8b5d
     <span class="k-border">→</span> <span class="k-teal">head</span> <span class="k-border">=</span> <span class="k-cyan">aeb8b5d</span>
   <span class="k-border">→</span> <span class="k-teal">version</span> <span class="k-border">=</span> <span class="k-cyan">v0.2.0</span>  <span class="k-comment">(asked)</span>
-  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 2 done · 4 commands · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">3/4</span> <span class="k-bold">Is it released?</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">continued</span> <span class="k-border">━━</span>
-<span class="k-magenta">$</span> <span class="k-bold">git</span> rev-parse <span class="k-blue">--quiet --verify</span> <span class="k-fg-dim">refs/tags/</span><span class="k-cyan">v0.2.0</span>  <span class="k-border">·</span> <span class="k-magenta">exit 1 (expected)</span>
+<span class="k-magenta">$</span> <span class="k-bold">git</span> rev-parse <span class="k-blue">--quiet --verify</span> <span class="k-fg-dim">refs/tags/</span><span class="k-cyan">v0.2.0</span>                                 <span class="k-magenta">exit 1 (expected)</span>
     <span class="k-border">↳</span> <span class="k-fg-dim">exit 1 · expect untagged · continuing</span>
-<span class="k-magenta">$</span> <span class="k-bold">git</span> ls-remote <span class="k-blue">--exit-code --tags</span> <span class="k-cyan">origin</span> <span class="k-fg-dim">refs/tags/</span><span class="k-cyan">v0.2.0</span>  <span class="k-border">·</span> <span class="k-magenta">exit 2 (expected)</span>
+<span class="k-magenta">$</span> <span class="k-bold">git</span> ls-remote <span class="k-blue">--exit-code --tags</span> <span class="k-cyan">origin</span> <span class="k-fg-dim">refs/tags/</span><span class="k-cyan">v0.2.0</span>                        <span class="k-magenta">exit 2 (expected)</span>
     <span class="k-border">↳</span> <span class="k-fg-dim">exit 2 · expect unpushed · continuing</span>
   <span class="k-accent k-italic">▌ v0.2.0 is not tagged yet.</span>
-  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 3 done · 2 commands · 0s</span>
 <span class="k-border">───────────────────────────────────────────────────────────────────────────────────────────────────</span>
 <span class="k-border">━━</span> <span class="k-fg-dim">Stage 4/4</span> <span class="k-border">·</span> <span class="k-bold">Release</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span>
 
@@ -51,5 +48,5 @@
     <span class="k-blue">mutate</span> <span class="k-blue k-bold">❯</span> <span class="k-bold">git</span> push <span class="k-cyan">origin v0.2.0</span>                                                            <span class="k-comment">4.2.2</span>
     <span class="k-blue">record</span> <span class="k-green">"pushed v0.2.0 to origin"</span>                                                           <span class="k-comment">4.2.3</span>
 <span class="k-blue k-bold">╭─────────────────────────────────────────────────────────────────────────────────────────────────╮</span>
-<span class="k-blue k-bold">│</span> <span class="k-magenta">?</span> <span class="k-bold">Run stage 4?</span> <span class="k-fg-dim">[y/N · Y all reads · s skip · v values · f full · l legend]</span>                      <span class="k-blue k-bold">│</span>
+<span class="k-blue k-bold">│</span> <span class="k-magenta">?</span> <span class="k-bold">Run stage 4?</span> <span class="k-fg-dim">[y/N · ? keys]</span>                                                                   <span class="k-blue k-bold">│</span>
 <span class="k-blue k-bold">╰─────────────────────────────────────────────────────────────────────────────────────────────────╯</span></code></pre>

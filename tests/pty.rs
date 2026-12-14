@@ -17,6 +17,16 @@ fn start(dir: &Path, args: &[&str]) -> Session {
 }
 
 fn start_with_env(dir: &Path, args: &[&str], env: &[(&str, PathBuf)]) -> Session {
+    start_sized(dir, args, env, 40, 200)
+}
+
+fn start_sized(
+    dir: &Path,
+    args: &[&str],
+    env: &[(&str, PathBuf)],
+    rows: u16,
+    cols: u16,
+) -> Session {
     let mut cmd = CommandBuilder::new(env!("CARGO_BIN_EXE_korin"));
     cmd.args(args);
     cmd.cwd(dir);
@@ -37,10 +47,13 @@ fn start_with_env(dir: &Path, args: &[&str], env: &[(&str, PathBuf)]) -> Session
     cmd.env("KORIN_CONFIG", "/nonexistent/korin/config.kdl");
     // Nor the developer's own trust store.
     cmd.env("KORIN_STATE", dir.join("state"));
+    // Commands take no time, so a slow machine never adds one to a `$` line. A test of the
+    // times sets it to "".
+    cmd.env("KORIN_TEST_ELAPSED", "0");
     for (key, value) in env {
         cmd.env(key, value);
     }
-    Session::spawn(cmd, 40, 200)
+    Session::spawn(cmd, rows, cols)
 }
 
 fn setup(wizard: &str, scripts: &[(&str, &str)]) -> tempfile::TempDir {
@@ -503,7 +516,7 @@ fn nested_confirm_shows_the_rest_of_the_stage() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("Continue? [y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("Continue? [y/N · ? keys]");
     let text = s.text();
     let next = &text[text.rfind("next:").expect("confirm lists what comes next")..];
     assert!(next.contains("after-the-block"), "{next}");
@@ -530,7 +543,7 @@ fn deeply_nested_confirm_shows_every_remaining_step() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("Continue? [y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("Continue? [y/N · ? keys]");
     let text = s.text();
     let next = &text[text.rfind("next:").expect("confirm lists what comes next")..];
     for expected in ["inner-rest", "middle-rest", "outer-rest"] {
@@ -595,46 +608,44 @@ fn a_live_prompt_sits_in_a_box_that_goes_with_it() {
 }
 
 #[test]
-fn the_pane_marks_a_mutating_step_and_drops_the_kind() {
+fn the_progress_line_marks_a_mutating_next_step_and_drops_the_kind() {
     let dir = setup(
-        "stage \"a\"\n  mutate slow\n  read echo next\n",
+        "stage \"a\"\n  read slow\n  mutate echo next\n",
         &[("slow", "echo started; sleep 1; echo finished")],
     );
-    let env = vec![("COLORTERM", PathBuf::from("truecolor"))];
-    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &env);
-    s.wait_for("Run stage 1?");
-    let before = s.raw().len();
-    s.answer("y");
-    s.wait_for("started");
-    let text = strip_ansi(&s.raw()[before..]);
-    assert!(text.contains("  ▶ ⚠ slow "), "{text:?}");
-    assert!(text.contains("    echo next "), "{text:?}");
-    // Each step's id sits at the right edge, after the text.
-    assert!(text.contains(" 1.1\r\n"), "{text:?}");
-    assert_eq!(s.wait(), 0, "{}", s.text());
-}
-
-#[test]
-fn the_pane_lays_out_ids_in_the_programs_columns() {
-    // Stage 10 makes the first part two columns wide, so the pane pads stage 1's `1.1`.
-    let mut wizard = String::from("stage \"a\"\n  mutate slow\n");
-    for n in 2..=10 {
-        writeln!(wizard, "stage \"s{n}\"\n  read echo {n}").unwrap();
-    }
-    let dir = setup(&wizard, &[("slow", "echo started; sleep 1; echo finished")]);
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     let before = s.raw().len();
     s.answer("y");
     s.wait_for("started");
     let text = strip_ansi(&s.raw()[before..]);
-    assert!(text.contains("   1.1\r\n"), "{text:?}");
-    s.send("\x03");
-    assert_eq!(s.wait(), 130, "{}", s.text());
+    assert!(
+        text.contains("step 1 of 2 · next: ⚠ echo next "),
+        "{text:?}"
+    );
+    assert!(!text.contains("next: mutate"), "{text:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
 #[test]
-fn live_view_erases_the_preview_and_draws_the_plan_pane() {
+fn the_progress_line_counts_a_nested_step_as_its_top_level_step() {
+    let dir = setup(
+        &poll_wizard("    read slow\n      capture n = text\n    until n == \"done\"\n"),
+        &[("slow", "sleep 1; echo done")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    let before = s.raw().len();
+    s.answer("y");
+    s.wait_for("try 1 · ");
+    let text = strip_ansi(&s.raw()[before..]);
+    assert!(text.contains("step 1 of 1 · try 1 · "), "{text:?}");
+    assert!(text.contains(" of 1m"), "{text:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn live_view_erases_the_preview_and_draws_the_progress_line() {
     let dir = setup(
         "stage \"a\"\n  read slow\n  note \"still-to-come\"\n",
         &[("slow", "echo started; sleep 1; echo finished")],
@@ -653,31 +664,28 @@ fn live_view_erases_the_preview_and_draws_the_plan_pane() {
     // A rule in the frame color sets the pane apart from the run log.
     assert!(running.contains("\x1b[38;2;83;83;83m────"), "{running:?}");
     assert!(strip_ansi(&running).contains("━━ 1/1 a ━"), "{running:?}");
-    // The pane names the stage running now and marks the step running now.
+    // The progress line names the stage, the step, the step to come, the id and the time.
     let prompt = "\x1b[1;38;2;120;169;255m▶\x1b[0m";
     assert!(running.contains(&format!(" {prompt} ")), "{running:?}");
     let text = strip_ansi(&running);
-    assert!(text.contains(" ▶ 1/1 a"), "{text:?}");
-    assert!(text.contains("  ▶ slow "), "{text:?}");
-    assert!(text.contains(" 1.1\r\n"), "{text:?}");
-    // The note still to come is drawn in carbonfox's comment color under the output.
+    assert!(
+        text.contains(" ▶ 1/1 a · step 1 of 2 · next: note \"still-to-come\""),
+        "{text:?}"
+    );
+    assert!(text.contains(" 1.1  0:0"), "{text:?}");
+    // The note still to come is drawn in carbonfox's comment color.
     let faint = "\x1b[38;2;110;111;112mnote \"still-to-come\"\x1b[0m";
     assert!(running.contains(faint), "{running:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
     // By the end the note has run for real, and the pane is gone.
     let raw = s.raw();
-    // The pane's step line, which the run log never prints.
+    // The progress line's next step, which the run log never prints.
     let last_pane = raw.rfind("note \"still-to-come\"").unwrap();
     assert!(
         raw[last_pane..].contains("\x1b[J"),
         "the pane was never erased"
     );
     assert!(s.text().contains("\n  ▌ still-to-come"), "{}", s.text());
-    assert!(
-        s.text().contains("✓ stage 1 done · 1 command"),
-        "{}",
-        s.text()
-    );
 }
 
 #[test]
@@ -712,7 +720,7 @@ fn a_gate_taller_than_the_terminal_scrolls() {
     });
     let dir = setup(&format!("stage \"tall\"\n{body}"), &[]);
     let mut s = start(dir.path(), &["run", "w.korin"]);
-    s.wait_for("↑↓ scroll]");
+    s.wait_for("↑↓ scroll · ? keys]");
     let screen = s.screen();
     assert!(screen.contains("lines below"), "{screen}");
     assert!(!screen.contains("echo line-60"), "{screen}");
@@ -860,16 +868,16 @@ fn the_dollar_and_the_tag_take_the_color_of_the_exit() {
     s.wait_for("Run stage 1?");
     s.answer("y");
     assert_eq!(s.wait(), 1, "{}", s.text());
-    let screen = s.screen();
+    let screen = squeeze(&s.screen());
     // Exit 0 gets no tag; the green `$` says it.
     assert!(screen.contains("$ ok\n  fine\n"), "{screen}");
+    // Any other ending sits at the right edge of the `$` line.
     assert!(
-        screen.contains("$ gone\n  nope  · exit 1 (expected)\n"),
+        screen.contains("$ gone | exit 1 (expected)\n  nope\n"),
         "{screen}"
     );
-    // No output: the tag ends the `$` line.
     assert!(screen.contains("$ quiet\n"), "{screen}");
-    assert!(screen.contains("$ bad\n  broken  · exit 22\n"), "{screen}");
+    assert!(screen.contains("$ bad | exit 22\n  broken\n"), "{screen}");
     let raw = s.raw();
     let green = "\x1b[1;38;2;37;190;106m$";
     let warn = "\x1b[38;2;190;149;255m$";
@@ -889,15 +897,16 @@ fn a_long_output_folds_on_success_and_stays_full_on_failure() {
     s.wait_for("Run stage 1?");
     s.answer("y");
     assert_eq!(s.wait(), 1, "{}", s.text());
-    let screen = s.screen();
+    let screen = squeeze(&s.screen());
     // Success folds to its first lines, and says where the rest is.
     assert!(
         screen.contains("$ many\n  1\n  2\n  3\n  4\n    ↳ +36 lines · ./.korin/runs/"),
         "{screen}"
     );
     assert!(!screen.contains("\n  40\n"), "{screen}");
-    // Failure keeps every line.
-    assert!(screen.contains("\n  139\n  140  · exit 3\n"), "{screen}");
+    // Failure keeps every line, with its ending on the `$` line.
+    assert!(screen.contains("$ many-fail | exit 3\n  101\n"), "{screen}");
+    assert!(screen.contains("\n  139\n  140\n"), "{screen}");
 }
 
 #[test]
@@ -1023,7 +1032,7 @@ fn a_poll_shows_one_line_per_try_and_the_matching_try_in_full() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("next try in");
+    s.wait_for(" · next in ");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let screen = s.screen();
     assert!(screen.contains("↻ try 1 · 0s  n = 1"), "{screen}");
@@ -1038,8 +1047,8 @@ fn a_poll_shows_one_line_per_try_and_the_matching_try_in_full() {
         .unwrap_or_else(|| panic!("{screen}"));
     assert!(tick < second, "{screen}");
     assert!(screen.contains("↻ matched after 3 tries"), "{screen}");
-    // The pane's poll lines are gone with the pane.
-    assert!(!screen.contains("next try in"), "{screen}");
+    // The progress line's poll state is gone with the pane.
+    assert!(!screen.contains(" · next in "), "{screen}");
     let events = events(dir.path());
     assert_eq!(events.matches("\"poll_try\"").count(), 3, "{events}");
 }
@@ -1098,7 +1107,9 @@ fn ctrl_c_during_a_try_keeps_that_try_in_full() {
     // The successful long command of the stopped try shows in full, not folded.
     assert!(screen.contains("$ long\n  1\n  2\n"), "{screen}");
     assert!(screen.contains("\n  40\n"), "{screen}");
-    assert!(screen.contains("$ slow\n  waiting-now"), "{screen}");
+    let squeezed = squeeze(&screen);
+    assert!(squeezed.contains("$ slow | cancelled"), "{screen}");
+    assert!(screen.contains("\n  waiting-now"), "{screen}");
     assert!(screen.contains("✗ try 1 stopped:"), "{screen}");
 }
 
@@ -1111,7 +1122,7 @@ fn ctrl_c_while_waiting_shows_the_last_try_in_full() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("next try in");
+    s.wait_for(" · next in ");
     std::thread::sleep(Duration::from_millis(300));
     s.send("\x03");
     let _ = s.wait();
@@ -1146,7 +1157,7 @@ fn a_huge_try_replays_once_in_full_after_the_scratch_directory_is_gone() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("next try in");
+    s.wait_for(" · next in ");
     std::thread::sleep(Duration::from_millis(300));
     s.send("\x03");
     let _ = s.wait();
@@ -1205,8 +1216,65 @@ fn a_fail_condition_and_a_deadline_leave_their_try() {
     );
 }
 
+/// The screen's last `n` lines that hold text.
+fn last_lines(screen: &str, n: usize) -> Vec<String> {
+    let lines: Vec<String> = screen
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.trim_end().to_string())
+        .collect();
+    lines[lines.len().saturating_sub(n)..].to_vec()
+}
+
 #[test]
-fn the_run_ends_with_a_summary_of_every_stage() {
+fn a_clean_run_ends_with_one_line_and_the_journal() {
+    let dir = setup(
+        "stage \"one\"\n  read true\nstage \"two\"\n  read true\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Run stage 2?");
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let screen = s.screen();
+    let last = last_lines(&screen, 3);
+    assert_eq!(last[1], "✓ t · 2 stages · 0s", "{screen}");
+    assert!(last[2].starts_with("  journal: ./.korin/runs/"), "{screen}");
+    // No stage list and no rule.
+    assert!(!screen.contains("1/2 one  "), "{screen}");
+    assert!(!screen.contains("── "), "{screen}");
+}
+
+#[test]
+fn a_skipped_stage_brings_back_the_stage_list() {
+    let dir = setup(
+        "stage \"one\"\n  read true\nstage \"two\"\n  read true\n",
+        &[],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Run stage 2?");
+    key(&mut s, "s");
+    s.wait_for("skip");
+    let _ = s.wait();
+    let screen = s.screen();
+    let at = screen
+        .find("✓ t · 1 stage · 0s")
+        .unwrap_or_else(|| panic!("{screen}"));
+    let rest = &screen[at..];
+    assert!(rest.contains(" ✓ 1/2 one  0s"), "{rest}");
+    assert!(rest.contains(" ↷ 2/2 two  skipped"), "{rest}");
+    assert!(
+        last_lines(&screen, 1)[0].starts_with("  journal: "),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_failed_run_ends_with_the_stop_the_heading_the_stages_and_the_journal() {
     let dir = setup(
         "stage \"one\"\n  read true\nstage \"two\"\n  read false\nstage \"three\"\n  read true\n",
         &[],
@@ -1218,13 +1286,73 @@ fn the_run_ends_with_a_summary_of_every_stage() {
     s.answer("y");
     assert_eq!(s.wait(), 1, "{}", s.text());
     let screen = s.screen();
-    let summary = &screen[screen
-        .find("── failed · ")
-        .unwrap_or_else(|| panic!("{screen}"))..];
-    assert!(summary.contains("· exit 1"), "{summary}");
-    assert!(summary.contains(" ✓ 1/3 one  "), "{summary}");
+    let stop = screen.rfind("\n✗ ").unwrap_or_else(|| panic!("{screen}"));
+    let heading = screen
+        .find("✗ t failed · exit 1 · 0s")
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(
+        stop < heading || screen[..heading].contains("\n✗ "),
+        "{screen}"
+    );
+    let summary = &screen[heading..];
+    assert!(summary.contains(" ✓ 1/3 one  0s"), "{summary}");
     assert!(summary.contains(" ✗ 2/3 two  failed"), "{summary}");
     assert!(summary.contains("   3/3 three  not run"), "{summary}");
+    assert!(
+        last_lines(&screen, 1)[0].starts_with("  journal: "),
+        "{screen}"
+    );
+    // The stop's own lines come before the heading.
+    let before = &screen[..heading];
+    assert!(before.matches("\n✗ ").count() >= 1, "{screen}");
+}
+
+#[test]
+fn a_cancelled_run_ends_with_its_heading_and_the_journal() {
+    let dir = setup("stage \"one\"\n  read sleep 30\n", &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("$ sleep 30");
+    std::thread::sleep(Duration::from_millis(300));
+    s.send("\x03");
+    assert_eq!(s.wait(), 130, "{}", s.text());
+    let screen = s.screen();
+    let heading = screen
+        .find("■ t cancelled · exit 130 · ")
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(
+        screen[..heading].contains("■ "),
+        "the stop's own line: {screen}"
+    );
+    assert!(
+        screen[heading..].contains(" ✗ 1/1 one  stopped"),
+        "{screen}"
+    );
+    assert!(
+        last_lines(&screen, 1)[0].starts_with("  journal: "),
+        "{screen}"
+    );
+}
+
+#[test]
+fn passed_checks_print_before_the_heading() {
+    let dir = setup(CHECKS, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    for n in 1..=3 {
+        s.wait_for(&format!("Check 1.{n}:"));
+        key(&mut s, "p");
+    }
+    s.wait_for("finish · ? keys");
+    s.answer("");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let screen = s.screen();
+    let last = last_lines(&screen, 3);
+    assert_eq!(last[0], "checks: 3 pass", "{screen}");
+    assert_eq!(last[1], "✓ t · 1 stage · 0s", "{screen}");
+    assert!(last[2].starts_with("  journal: "), "{screen}");
 }
 
 #[test]
@@ -1291,8 +1419,7 @@ fn one_key_answers_a_gate_and_keys_while_arming_are_ignored() {
     assert_eq!(s.wait(), 0, "{}", s.text());
     assert!(marker(dir.path(), "touched").exists());
     assert!(
-        s.text()
-            .contains("Run stage 1? [y/N · Y all reads · s skip · v values · f full · l legend] y"),
+        s.text().contains("Run stage 1? [y/N · ? keys] y"),
         "{}",
         s.text()
     );
@@ -1315,8 +1442,7 @@ fn enter_alone_declines_and_the_terminal_modes_come_back() {
     s.send("\r");
     assert_eq!(s.wait(), 1, "{}", s.text());
     assert!(
-        s.text()
-            .contains("Run stage 2? [y/N · Y all reads · s skip · v values · f full · l legend] n"),
+        s.text().contains("Run stage 2? [y/N · ? keys] n"),
         "{}",
         s.text()
     );
@@ -1399,8 +1525,10 @@ fn f_at_a_gate_redraws_the_preview_in_full() {
     let (dir, target) = target_setup("  read lister {target}/a.txt\n");
     let param = format!("target={target}");
     let mut s = start(dir.path(), &["run", "w.korin", "--param", &param]);
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("[y/N · ? keys]");
     assert!(s.text().contains("lister <target>/a.txt"), "{}", s.text());
+    key(&mut s, "?");
+    s.wait_for("[y/N · ? keys]");
     std::thread::sleep(Duration::from_millis(400));
     s.send("f");
     s.wait_for("[y/N · Y all reads · s skip · v values · f compact]");
@@ -1429,7 +1557,11 @@ fn f_and_enter_toggles_with_require_enter() {
         dir.path(),
         &["run", "w.korin", "--require-enter", "--param", &param],
     );
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("[y/N · ? keys]");
+    std::thread::sleep(Duration::from_millis(400));
+    // `?` and Enter show every key.
+    s.send("?\r");
+    s.wait_for("[y/N · ? keys]");
     std::thread::sleep(Duration::from_millis(400));
     s.send("f\r");
     s.wait_for("[y/N · Y all reads · s skip · v values · f compact]");
@@ -1549,7 +1681,7 @@ fn a_guide_pauses_before_each_stage_and_shows_no_preview() {
         &[],
     );
     let mut s = start(dir.path(), &["run", "w.korin"]);
-    s.wait_for("↵ continue · Y all reads · s skip · v values · f full");
+    s.wait_for("↵ continue · ? keys");
     // No preview: the step is not on screen before it runs.
     assert!(!s.text().contains("echo first-ran"), "{}", s.text());
     assert!(!s.text().contains("Run stage"), "{}", s.text());
@@ -1574,6 +1706,9 @@ fn a_guide_pauses_before_each_stage_and_shows_no_preview() {
 fn a_guide_pause_takes_a_line_with_require_enter() {
     let dir = guide_setup("stage \"one\"\n  read echo ran\n", &[]);
     let mut s = start(dir.path(), &["run", "w.korin", "--require-enter"]);
+    s.wait_for("↵ continue · ? keys");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("?\r");
     s.wait_for("↵ continue · Y all reads · s skip · v values · f full");
     std::thread::sleep(Duration::from_millis(400));
     s.send("f\r");
@@ -1624,6 +1759,8 @@ fn a_guide_pauses_before_an_interactive_step() {
     s.answer("");
     s.wait_for("↵ open · Ctrl-C cancel");
     assert!(s.text().contains("$ fakeui"), "{}", s.text());
+    // A prompt with no keys beyond its answers offers no `?`.
+    assert!(!s.text().contains("open · ? keys"), "{}", s.text());
     std::thread::sleep(Duration::from_millis(400));
     assert!(
         !marker(dir.path(), "opened").exists(),
@@ -1692,12 +1829,15 @@ fn the_config_file_sets_the_starting_view_and_require_enter() {
     let config = dir.path().join("config.kdl");
     std::fs::write(&config, "view full\nrequire-enter #true\n").unwrap();
     let mut s = start_with_env(dir.path(), &["run", "w.korin"], &[("KORIN_CONFIG", config)]);
+    s.wait_for("[y/N · ? keys]");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("?\r");
     s.wait_for("v values · f compact]");
     std::thread::sleep(Duration::from_millis(400));
     // With require-enter, y alone does not answer the gate.
     s.send("y");
     std::thread::sleep(Duration::from_millis(400));
-    assert!(!s.text().contains("stage 1 done"), "{}", s.text());
+    assert!(!s.text().contains("$ true"), "{}", s.text());
     s.send("\r");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }
@@ -1709,7 +1849,7 @@ fn the_legend_explains_each_prefix_and_l_hides_it() {
     let (dir, target) = target_setup("  read lister {target}/a.txt\n");
     let param = format!("target={target}");
     let mut s = start(dir.path(), &["run", "w.korin", "--param", &param]);
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("[y/N · ? keys]");
     let entry = format!("<target> = {target}");
     let before = s.text();
     // Under the preview that shows it. The run log shows full paths, so it needs none.
@@ -1718,12 +1858,9 @@ fn the_legend_explains_each_prefix_and_l_hides_it() {
     assert!(!before.contains("<pwd> = "), "{before}");
     std::thread::sleep(Duration::from_millis(400));
     s.send("l");
-    s.wait_for_nth(
-        "[y/N · Y all reads · s skip · v values · f full · l legend]",
-        2,
-    );
+    s.wait_for_nth("[y/N · ? keys]", 2);
     let after = s.text();
-    let redrawn = &after[after.find("legend] l").unwrap()..];
+    let redrawn = &after[after.find("? keys] l").unwrap()..];
     assert!(redrawn.contains("lister <target>/a.txt"), "{redrawn}");
     assert!(
         !redrawn.contains(&entry),
@@ -1746,32 +1883,38 @@ fn the_config_file_can_start_with_the_legend_hidden() {
         &["run", "w.korin", "--param", &param],
         &[("KORIN_CONFIG", config)],
     );
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("[y/N · ? keys]");
     assert!(!s.text().contains(" = "), "{}", s.text());
     s.answer("y");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
 #[test]
-fn the_pane_lists_each_name_while_a_stage_runs() {
-    let (dir, target) = target_setup("  read lister {target}/a.txt\n  read sleep 0.3\n");
-    let param = format!("target={target}");
-    let mut s = start(dir.path(), &["run", "w.korin", "--param", &param]);
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
-    s.answer("y");
-    assert_eq!(s.wait(), 0, "{}", s.text());
-    let text = s.text();
-    let running = &text[text.find("legend] y").unwrap()..];
-    assert!(running.contains("▶ 1/1 a"), "{running}");
-    assert!(running.contains("✓ lister <target>/a.txt"), "{running}");
-    assert!(
-        running.contains(&format!("<target> = {target}")),
-        "{running}"
+fn the_last_row_during_a_slow_command_is_its_output() {
+    let dir = setup(
+        "stage \"a\"\n  read slow\n  read echo after\n",
+        &[("slow", "echo first-line; echo newest-line; sleep 2")],
     );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &[], 24, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("newest-line");
+    std::thread::sleep(Duration::from_millis(300));
+    let shown = viewport(&s, 24, 80);
+    let rows: Vec<&str> = shown
+        .lines()
+        .map(str::trim_end)
+        .filter(|l| !l.is_empty())
+        .collect();
+    assert!(rows.last().unwrap().contains("newest-line"), "{shown}");
+    let progress = rows.iter().position(|r| r.contains("▶ 1/1 a")).unwrap();
+    let head = rows.iter().position(|r| r.contains("$ slow")).unwrap();
+    assert!(progress < head, "{shown}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
 #[test]
-fn the_legend_explains_korin_out_at_the_gate_and_in_the_pane() {
+fn the_legend_explains_korin_out_at_the_gate_and_leaves_the_running_pane() {
     let dir = setup(
         "stage \"a\"\n  mutate touch {korin.out}/marker\n  read sleep 0.5\n",
         &[],
@@ -1786,8 +1929,7 @@ fn the_legend_explains_korin_out_at_the_gate_and_in_the_pane() {
     s.answer("y");
     s.wait_for("$ sleep 0.5");
     let running = s.text()[before..].to_string();
-    // The pane shows the step with `<korin.out>`, so its legend explains it too.
-    assert!(running.contains("<korin.out> = "), "{running}");
+    assert!(!running.contains("<korin.out> = "), "{running}");
     assert_eq!(s.wait(), 0, "{}", s.text());
 }
 
@@ -1800,7 +1942,7 @@ fn v_at_a_gate_changes_a_value_and_redraws_the_preview() {
         &[("greet", "echo \"hello $1\"")],
     );
     let mut s = start(dir.path(), &["run", "w.korin"]);
-    s.wait_for("[y/N · Y all reads · s skip · v values · f full · l legend]");
+    s.wait_for("[y/N · ? keys]");
     std::thread::sleep(Duration::from_millis(400));
     s.send("v");
     s.wait_for("number to change");
@@ -1813,10 +1955,7 @@ fn v_at_a_gate_changes_a_value_and_redraws_the_preview() {
     s.send("mars\r");
     s.wait_for_nth("number to change", 2);
     s.send("\r");
-    s.wait_for_nth(
-        "[y/N · Y all reads · s skip · v values · f full · l legend]",
-        2,
-    );
+    s.wait_for_nth("[y/N · ? keys]", 2);
     let text = s.text();
     let redrawn = &text[text.rfind("number to change").unwrap()..];
     assert!(redrawn.contains("greet mars"), "{redrawn}");
@@ -2018,7 +2157,7 @@ fn s_at_a_gate_skips_the_stage_and_its_dependents() {
     let mut s = start(dir.path(), &["run", "w.korin"]);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("Run stage 2? [y/N · Y all reads · s skip");
+    s.wait_for("Run stage 2? [y/N · ? keys]");
     key(&mut s, "s");
     s.wait_for("also skips:");
     assert!(
@@ -2103,12 +2242,12 @@ fn s_at_a_pause_and_at_a_confirm() {
         "stage \"after\"\n  read mark after\n",
     ));
     let mut s = start(dir.path(), &["run", "w.korin"]);
-    s.wait_for("↵ continue · Y all reads · s skip");
+    s.wait_for("↵ continue · ? keys");
     key(&mut s, "s");
     s.wait_for("Run stage 2?");
     assert!(s.text().contains("━ skipped ━━"), "{}", s.text());
     s.answer("y");
-    s.wait_for("Go on? [y/N · Y all reads · s skip");
+    s.wait_for("Go on? [y/N · ? keys]");
     key(&mut s, "s");
     s.wait_for("the rest of stage 2 was skipped");
     s.wait_for_nth("↵ continue", 2);
@@ -2145,7 +2284,10 @@ fn skipping_a_skip_ends_stage_asks_and_ends_the_run() {
 fn a_skip_never_stage_offers_no_skip() {
     let dir = skip_setup("stage \"a\"\n  skip never\n  read true\n");
     let mut s = start(dir.path(), &["run", "w.korin"]);
-    s.wait_for("Run stage 1? [y/N · Y all reads · v values");
+    s.wait_for("Run stage 1? [y/N · ? keys]");
+    // `?` shows every key: `s` is not one of them.
+    key(&mut s, "?");
+    s.wait_for("Run stage 1? [y/N · Y all reads · v values · f full · l legend]");
     key(&mut s, "s");
     std::thread::sleep(Duration::from_millis(300));
     assert!(!s.text().contains("skipped"), "{}", s.text());
@@ -2315,7 +2457,7 @@ fn the_plan_pane_redacts_a_secret_that_spans_two_rows() {
     s.answer("y");
     s.wait_for("started");
     let running = strip_ansi(&s.raw()[before..]);
-    assert!(running.contains("  ▶ slow "), "{running:?}");
+    assert!(running.contains("step 1 of 2 · next: note"), "{running:?}");
     assert!(running.contains("«secret:token»"), "{running:?}");
     assert!(!running.contains("tok-ab"), "{running:?}");
     assert_eq!(s.wait(), 0, "{}", s.text());
@@ -2366,7 +2508,7 @@ fn a_short_script_shows_in_full_and_a_long_one_opens_in_the_pager() {
         &["run", "w.korin", "--script-lines", "3"],
         &script_env(dir.path(), "fake-pager"),
     );
-    s.wait_for("o open]");
+    s.wait_for("? keys]");
     let text = s.text();
     assert!(text.contains("│ echo short"), "{text}");
     assert!(text.contains("│ # token «secret:token»"), "{text}");
@@ -2376,7 +2518,7 @@ fn a_short_script_shows_in_full_and_a_long_one_opens_in_the_pager() {
     key(&mut s, "o");
     s.wait_for("number to open");
     s.send("1\r");
-    s.wait_for_nth("o open]", 2);
+    s.wait_for_nth("? keys]", 2);
     key(&mut s, "y");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let paged = std::fs::read_to_string(dir.path().join("paged.txt")).unwrap();
@@ -2402,10 +2544,10 @@ fn o_at_a_later_gate_opens_a_folded_output_in_full() {
     let mut s = start_with_env(dir.path(), &["run", "w.korin"], &env);
     s.wait_for("Run stage 1?");
     s.answer("y");
-    s.wait_for("Run stage 2? [y/N · Y all reads · s skip · v values · f full · l legend · o open]");
+    s.wait_for("Run stage 2? [y/N · ? keys]");
     // One folded output: `o` opens it at once, in full.
     key(&mut s, "o");
-    s.wait_for_nth("o open]", 2);
+    s.wait_for_nth("? keys]", 2);
     key(&mut s, "y");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let paged = std::fs::read_to_string(dir.path().join("paged.txt")).unwrap();
@@ -2452,7 +2594,7 @@ fn the_o_picker_lists_scripts_then_outputs_newest_first() {
         .unwrap_or_else(|| panic!("{listing}"));
     assert!(first < second, "{listing}");
     s.send("2\r");
-    s.wait_for_nth("o open]", 2);
+    s.wait_for_nth("? keys]", 2);
     key(&mut s, "y");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let paged = std::fs::read_to_string(dir.path().join("paged.txt")).unwrap();
@@ -2495,11 +2637,11 @@ fn the_o_picker_opens_each_kind_in_its_own_opener() {
     assert!(listing.contains("1  output  markdown  1.2"), "{listing}");
     assert!(listing.contains("2  output  json      1.1"), "{listing}");
     s.send("2\r");
-    s.wait_for_nth("o open]", 2);
+    s.wait_for_nth("? keys]", 2);
     key(&mut s, "o");
     s.wait_for_nth("number to open", 2);
     s.send("1\r");
-    s.wait_for_nth("o open]", 3);
+    s.wait_for_nth("? keys]", 3);
     key(&mut s, "y");
     assert_eq!(s.wait(), 0, "{}", s.text());
     // JSON opens with stdout alone, from a `.json` copy.
@@ -2537,7 +2679,7 @@ fn esc_leaves_the_o_picker_at_once_with_digits_typed() {
     s.send("1");
     std::thread::sleep(Duration::from_millis(200));
     s.send("\x1b");
-    s.wait_for_nth("o open]", 2);
+    s.wait_for_nth("? keys]", 2);
     key(&mut s, "y");
     assert_eq!(s.wait(), 0, "{}", s.text());
     assert!(
@@ -2554,10 +2696,10 @@ fn without_a_pager_the_script_prints_redacted() {
         &["run", "w.korin", "--script-lines", "0"],
         &script_env(dir.path(), "no-such-pager"),
     );
-    s.wait_for("o open]");
+    s.wait_for("? keys]");
     assert!(s.text().contains("│ 3 lines · o to open"), "{}", s.text());
     key(&mut s, "o");
-    s.wait_for_nth("o open]", 2);
+    s.wait_for_nth("? keys]", 2);
     let text = s.text();
     assert!(text.contains("│ # token «secret:token»"), "{text}");
     assert!(!text.contains(TOKEN), "{text}");
@@ -2720,9 +2862,9 @@ fn upper_y_at_the_preflight_runs_later_reads_and_stops_at_a_mutating_gate() {
             &[("mark", "touch \"$PWD/marked-$1\"")],
         );
         let mut s = start(dir.path(), &run_args(mode, &[]));
-        s.wait_for("↵ continue · Y all reads");
+        s.wait_for("↵ continue · ? keys");
         s.answer("Y");
-        s.wait_for("Run stage 2? [y/N · Y all reads");
+        s.wait_for("Run stage 2? [y/N · ? keys]");
         let text = s.text();
         assert!(text.contains("$ echo looked"), "{mode:?}: {text}");
         assert!(!text.contains("$ mark change"), "{mode:?}: {text}");
@@ -2783,7 +2925,7 @@ fn upper_y_at_a_confirm_leaves_later_confirms_asking() {
         let mut s = start(dir.path(), &run_args(mode, &[]));
         s.wait_for("Run stage 1?");
         s.answer("y");
-        s.wait_for("go on? [y/N · Y all reads");
+        s.wait_for("go on? [y/N · ? keys]");
         s.answer("Y");
         // Stage 2 only reads, so it starts on its own, but its confirm still asks.
         s.wait_for("really?");
@@ -2814,7 +2956,7 @@ fn upper_y_never_skips_a_stage_made_mutating_by_a_template() {
             )
             .unwrap();
             let mut s = start(dir.path(), &run_args(mode, from));
-            s.wait_for("↵ continue · Y all reads");
+            s.wait_for("↵ continue · ? keys");
             s.answer("Y");
             s.wait_for("Run stage 2?");
             assert!(
@@ -2839,7 +2981,7 @@ fn after_upper_y_backing_out_of_a_skip_returns_to_the_gate() {
         ));
         let raw = mode.is_empty();
         let mut s = start(dir.path(), &run_args(mode, &[]));
-        s.wait_for("↵ continue · Y all reads");
+        s.wait_for("↵ continue · ? keys");
         s.answer("Y");
         s.wait_for("Run stage 1?");
         if raw {
@@ -2876,7 +3018,7 @@ fn after_upper_y_a_failing_stage_still_offers_retry() {
             ],
         );
         let mut s = start(dir.path(), &run_args(mode, &[]));
-        s.wait_for("↵ continue · Y all reads");
+        s.wait_for("↵ continue · ? keys");
         s.answer("Y");
         s.wait_for("R retry stage");
         if mode.is_empty() {
@@ -2896,7 +3038,7 @@ fn upper_y_in_a_guide_keeps_the_pauses_of_an_interactive_stage() {
             &[("fakeui", "touch \"$PWD/opened\"")],
         );
         let mut s = start(dir.path(), &run_args(mode, &[]));
-        s.wait_for("↵ continue · Y all reads");
+        s.wait_for("↵ continue · ? keys");
         s.answer("Y");
         // Stage 2 hands the terminal over, so it is mutating and still pauses.
         s.wait_for_nth("↵ continue", 2);
@@ -3329,13 +3471,13 @@ fn checks_take_pass_fail_with_a_note_and_skip_then_b_marks_one_again() {
     s.wait_for("Check 1.3: third");
     key(&mut s, "-");
     s.wait_for("checks: 1 pass · 1 fail · 1 skip");
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     key(&mut s, "b");
     s.wait_for("number to mark again");
     s.answer("2");
     s.wait_for("1.2: p pass");
     key(&mut s, "p");
-    s.wait_for_nth("b checks", 2);
+    s.wait_for_nth("finish · ? keys", 2);
     s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
     let text = s.text();
@@ -3376,11 +3518,14 @@ fn a_failed_check_exits_3_and_neither_trust_nor_y_answers_one() {
     key(&mut s, "x");
     s.wait_for("note (Enter for none):");
     s.answer("saw S3|CRET | twice");
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     s.answer("");
     assert_eq!(s.wait(), 3, "{}", s.text());
     let text = s.text();
-    assert!(text.contains("checks failed · "), "{text}");
+    assert!(
+        text.contains("✗ t completed, with failed checks · exit 3 · "),
+        "{text}"
+    );
     assert!(text.contains("report: "), "{text}");
     // The terminal shows the note as typed, but the run log line is redacted.
     assert!(text.contains("— saw «secret:token» | twice"), "{text}");
@@ -3417,9 +3562,12 @@ fn a_check_left_unmarked_is_not_reached() {
     s.wait_for("Check 1.2: second");
     key(&mut s, "s");
     s.wait_for("the rest of stage 1 was skipped");
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
+    // A skipped rest brings back the stage list, marked.
+    let screen = s.screen();
+    assert!(screen.contains(" ✓ 1/1 qa  0s · rest skipped"), "{screen}");
     let report = report_of(dir.path());
     assert!(
         report.contains("| 1.2 | second | not reached |"),
@@ -3440,13 +3588,13 @@ fn each_occurrence_of_a_check_keeps_its_own_mark() {
     key(&mut s, "p");
     s.wait_for("Check 1.1.1[1]: item b");
     fail_check(&mut s);
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     key(&mut s, "b");
     s.wait_for("number to mark again");
     s.answer("1");
     s.wait_for("1.1.1[0]: p pass");
     key(&mut s, "-");
-    s.wait_for_nth("b checks", 2);
+    s.wait_for_nth("finish · ? keys", 2);
     s.answer("");
     assert_eq!(s.wait(), 3, "{}", s.text());
     assert!(s.text().contains("checks: 1 fail · 1 skip"), "{}", s.text());
@@ -3472,7 +3620,7 @@ fn a_retry_from_the_failed_step_keeps_the_earlier_mark() {
     fail_check(&mut s);
     s.wait_for("r retry from 1.2");
     key(&mut s, "r");
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     s.answer("");
     assert_eq!(s.wait(), 3, "{}", s.text());
     assert!(report_of(dir.path()).contains("| 1.1 | first | fail |"));
@@ -3488,7 +3636,7 @@ fn a_retry_from_the_failed_step_keeps_the_earlier_mark() {
     key(&mut s, "R");
     s.wait_for_nth("Check 1.1: first", 2);
     key(&mut s, "p");
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
     assert!(report_of(dir.path()).contains("| 1.1 | first | pass |"));
@@ -3548,7 +3696,7 @@ fn the_skip_dialog_from_a_check_can_be_cancelled_or_take_dependents() {
     key(&mut s, "p");
     s.wait_for("Run stage 2?");
     s.answer("y");
-    s.wait_for("b checks");
+    s.wait_for("finish · ? keys");
     s.answer("");
     assert_eq!(s.wait(), 0, "{}", s.text());
     assert!(report_of(dir.path()).contains("| 1.1 | first | pass |"));
@@ -3603,4 +3751,249 @@ fn an_executable_by_path_changed_during_a_trusted_run_gates_its_stage() {
     );
     s.answer("n");
     assert_eq!(s.wait(), 1, "{}", s.text());
+}
+
+/// The env that lets commands take their real time.
+fn real_time() -> Vec<(&'static str, PathBuf)> {
+    vec![("KORIN_TEST_ELAPSED", PathBuf::new())]
+}
+
+/// The screen with each gap of three or more spaces inside a row written as ` | `, so a
+/// `$` line's status at the right edge reads as `$ bad | exit 22`.
+fn squeeze(screen: &str) -> String {
+    static GAP: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let gap = GAP.get_or_init(|| regex::Regex::new(r"(\S) {3,}(\S)").unwrap());
+    screen
+        .lines()
+        .map(|line| gap.replace_all(line, "$1 | $2").into_owned())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// What a terminal of this size shows once every byte so far is drawn.
+fn viewport(s: &Session, rows: u16, cols: u16) -> String {
+    let mut parser = vt100::Parser::new(
+        std::num::NonZero::new(rows).unwrap(),
+        std::num::NonZero::new(cols).unwrap(),
+        0,
+    );
+    parser.process(&s.bytes());
+    parser.screen().contents()
+}
+
+#[test]
+fn a_silent_command_still_advances_both_clocks() {
+    let dir = setup("stage \"a\"\n  read sleep 3\n", &[]);
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &real_time());
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("$ sleep 3");
+    s.wait_for("  0:01");
+    // The `$` head shows the command's time once it passes a second.
+    let shown = viewport(&s, 40, 200);
+    let head = shown.lines().find(|l| l.contains("$ sleep 3")).unwrap();
+    assert!(head.trim_end().ends_with('s'), "{shown}");
+    s.wait_for("  0:02");
+    let shown = viewport(&s, 40, 200);
+    assert!(shown.contains("▶ 1/1 a · step 1 of 1"), "{shown}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn a_guide_shows_no_next_step() {
+    let dir = guide_setup(
+        "stage \"one\"\n  read slow\n  read echo later\n",
+        &[("slow", "echo started; sleep 1")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("↵ continue");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("\r");
+    s.wait_for("started");
+    let text = strip_ansi(&s.raw());
+    assert!(text.contains("▶ 1/1 one · step 1 of 2"), "{text:?}");
+    assert!(!text.contains("next:"), "{text:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn a_short_terminal_keeps_the_head_and_the_newest_output() {
+    let dir = setup(
+        "stage \"a\"\n  read noisy\n",
+        &[(
+            "noisy",
+            "for i in 1 2 3 4 5 6 7 8 9; do echo line-$i; done; sleep 2",
+        )],
+    );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &[], 8, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("line-9");
+    std::thread::sleep(Duration::from_millis(300));
+    let shown = viewport(&s, 8, 80);
+    assert!(shown.contains("$ noisy"), "{shown}");
+    assert!(shown.contains("line-9"), "{shown}");
+    assert!(!shown.contains("line-1\n"), "{shown}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn redraws_at_a_gate_never_erase_the_run_log_above_them() {
+    let dir = setup(
+        concat!(
+            "param name = \"world\"\n",
+            "stage \"one\"\n  read echo SENTINEL-ROW\n",
+            "stage \"two\"\n  read greet {name} with a long tail of words that wraps the prompt box at eighty columns\n",
+        ),
+        &[("greet", "echo \"hello $1\"")],
+    );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &[], 24, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Run stage 2?");
+    let sentinel = |s: &Session| viewport(s, 24, 80).contains("SENTINEL-ROW");
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    // `?` redraws the box with every key.
+    key(&mut s, "?");
+    s.wait_for("f full · l legend]");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    // The view toggle redraws the preview and the box.
+    key(&mut s, "f");
+    s.wait_for("f compact]");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    // A dialog opens over the pane and closes again.
+    key(&mut s, "v");
+    s.wait_for("number to change");
+    s.send("\r");
+    s.wait_for_nth("Run stage 2?", 2);
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(sentinel(&s), "{}", viewport(&s, 24, 80));
+}
+
+#[test]
+fn the_last_step_shows_no_next_step_even_with_captures_under_it() {
+    let dir = setup(
+        "stage \"a\"\n  read echo first\n  read slow\n    capture out = text\n",
+        &[("slow", "echo started; sleep 1")],
+    );
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("started");
+    let text = strip_ansi(&s.raw());
+    assert!(text.contains("step 1 of 2 · next: slow"), "{text:?}");
+    let last = &text[text.rfind("step 2 of 2").unwrap()..];
+    let line = last.lines().next().unwrap();
+    assert!(!line.contains("next:"), "{line:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
+
+#[test]
+fn a_slow_command_shows_its_time_and_ending_at_the_right_edge() {
+    let dir = setup(
+        "stage \"a\"\n  read slow-ok\n  read slow-bad\n",
+        &[
+            ("slow-ok", "echo done; sleep 1.2"),
+            ("slow-bad", "echo broken; sleep 1.2; exit 22"),
+        ],
+    );
+    let mut s = start_sized(dir.path(), &["run", "w.korin"], &real_time(), 40, 80);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    assert_eq!(s.wait(), 1, "{}", s.text());
+    let screen = s.screen();
+    let ok = screen.lines().find(|l| l.contains("$ slow-ok")).unwrap();
+    assert_eq!(ok.chars().count(), 79, "{screen}");
+    assert!(ok.ends_with('s') && !ok.contains("exit"), "{screen}");
+    let bad = screen.lines().find(|l| l.contains("$ slow-bad")).unwrap();
+    assert_eq!(bad.chars().count(), 79, "{screen}");
+    assert!(
+        regex::Regex::new(r"exit 22 · 1\.\ds$")
+            .unwrap()
+            .is_match(bad),
+        "{screen}"
+    );
+}
+
+#[test]
+fn a_slow_interactive_command_says_its_time_on_its_own_line() {
+    let dir = setup(
+        "stage \"a\"\n  interactive slowui\n",
+        &[("slowui", "echo IN-PROGRAM; sleep 1.2")],
+    );
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &real_time());
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    let screen = s.screen();
+    assert!(
+        regex::Regex::new(r"\n *· 1\.\ds\n")
+            .unwrap()
+            .is_match(&screen),
+        "{screen}"
+    );
+}
+
+#[test]
+fn question_mark_shows_every_key_and_hides_them_again() {
+    let dir = setup("stage \"a\"\n  read echo ran\n", &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1? [y/N · ? keys]");
+    key(&mut s, "?");
+    s.wait_for("Run stage 1? [y/N · Y all reads · s skip · v values · f full · l legend]");
+    key(&mut s, "?");
+    s.wait_for_nth("Run stage 1? [y/N · ? keys]", 2);
+    s.answer("y");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(s.text().contains("$ echo ran"), "{}", s.text());
+}
+
+#[test]
+fn a_question_mark_line_asks_again_and_never_counts_as_no() {
+    let dir = setup("stage \"a\"\n  read echo ran\n", &[]);
+    let mut s = start(dir.path(), &["run", "w.korin", "--require-enter"]);
+    s.wait_for("Run stage 1? [y/N · ? keys]");
+    std::thread::sleep(Duration::from_millis(400));
+    s.send("?\r");
+    s.wait_for("Run stage 1? [y/N · Y all reads · s skip · v values · f full · l legend]");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(!s.text().contains("ran\n"), "{}", s.text());
+    s.send("y\r");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+    assert!(s.text().contains("$ echo ran"), "{}", s.text());
+}
+
+#[test]
+fn a_check_shows_its_answers_and_question_mark() {
+    let dir = setup(CHECKS, &[]);
+    let mut s = start(dir.path(), &["run", "w.korin"]);
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("Check 1.1: first [p pass · x fail · - skip · n note · ? keys]");
+    key(&mut s, "\x03");
+    let _ = s.wait();
+}
+
+#[test]
+fn a_clock_tick_redraws_in_place_in_one_synchronized_frame() {
+    let dir = setup("stage \"a\"\n  read sleep 3\n", &[]);
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &real_time());
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("  0:01");
+    let from = s.raw().len();
+    s.wait_for("  0:02");
+    let tick = s.raw()[from..].to_string();
+    // The frame goes out whole, with the cursor hidden while it draws.
+    assert!(tick.contains("\x1b[?2026h\x1b[?25l"), "{tick:?}");
+    assert!(tick.contains("\x1b[?25h\x1b[?2026l"), "{tick:?}");
+    // It writes over the old rows: no erase comes before the new text.
+    let blank_first = regex::Regex::new(r"\x1b\[\d+A\x1b\[J").unwrap();
+    assert!(!blank_first.is_match(&tick), "{tick:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
 }

@@ -14,5 +14,5 @@
 {"kind":"pause","stage":3,"ts":"2026-01-15T10:00:00.000000Z"}
 {"check":"3.1","kind":"check_shown","step":"3.1","title":"The application arrives","ts":"2026-01-15T10:00:00.000000Z"}
 {"check":"3.1","kind":"check","note":"","outcome":"pass","step":"3.1","title":"The application arrives","ts":"2026-01-15T10:00:00.000000Z"}
-{"kind":"checks","summary":"checks: 2 pass · 1 fail","ts":"2026-01-15T10:00:00.000000Z"}
 {"ending":"checks_failed","kind":"run_end","ts":"2026-01-15T10:00:00.000000Z"}
+{"kind":"checks","summary":"checks: 2 pass · 1 fail","ts":"2026-01-15T10:00:00.000000Z"}

@@ -1189,6 +1189,24 @@ fn fmt_keeps_stage_lines_in_their_order() {
 }
 
 #[test]
+fn fmt_reads_a_tab_after_korin_as_a_wizard_and_collapses_it() {
+    let env = Env::new();
+    env.write(
+        "w.korin",
+        "korin\t1\ntitle  \"t\"\n\nstage \"a\"\n  read   true\n",
+    );
+    let out = env.run(&["fmt", "--check", "w.korin"]);
+    assert_eq!(out.code, 1, "{}", out.text);
+    assert!(out.text.contains("is not formatted"), "{}", out.text);
+    let out = env.run(&["fmt", "w.korin"]);
+    assert_eq!(out.code, 0, "{}", out.text);
+    assert_eq!(
+        std::fs::read_to_string(env.path("w.korin")).unwrap(),
+        "korin 1\ntitle \"t\"\n\nstage \"a\"\n  read true\n"
+    );
+}
+
+#[test]
 fn env_values_in_conditions_read_the_environment() {
     let env = Env::new();
     env.wizard(concat!(

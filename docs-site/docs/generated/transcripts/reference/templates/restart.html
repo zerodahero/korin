@@ -34,7 +34,6 @@
     <span class="k-border">→</span> <span class="k-teal">api.image</span>  <span class="k-border">=</span> <span class="k-cyan">registry.example.com/api:2.3.1</span>
       <span class="k-teal">api.ready</span>  <span class="k-border">=</span> <span class="k-cyan">2</span>
       <span class="k-teal">api.wanted</span> <span class="k-border">=</span> <span class="k-cyan">2</span>
-  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 1 done · 2 commands · 0s</span>
 
 <span class="k-border">━━</span> <span class="k-fg-dim">2/2</span> <span class="k-bold">Restart</span> <span class="k-border">━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━</span> <span class="k-green k-bold">approved</span> <span class="k-border">━━</span>
 <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> rollout restart <span class="k-fg-dim">deployment/</span>web <span class="k-blue">-n</span> <span class="k-cyan">shop</span>
@@ -45,11 +44,6 @@
   deployment.apps/api restarted
 <span class="k-green k-bold">$</span> <span class="k-bold">kubectl</span> rollout status <span class="k-fg-dim">deployment/</span>api <span class="k-blue">-n</span> <span class="k-cyan">shop</span> <span class="k-blue">--timeout</span> 5m
   deployment "api" successfully rolled out
-  <span class="k-green k-bold">✓</span> <span class="k-fg-dim">stage 2 done · 4 commands · 0s</span>
 
-<span class="k-comment">── done · 1s · exit 0 ──────────────────────────────────────────────────────────</span>
- <span class="k-green k-bold">✓</span> <span class="k-fg-dim">1/2 Before</span>  <span class="k-comment">1s</span>
- <span class="k-green k-bold">✓</span> <span class="k-fg-dim">2/2 Restart</span>  <span class="k-comment">1s</span>
-
-<span class="k-green k-bold">✓</span> <span class="k-bold">Restart the shop completed</span>
+<span class="k-green k-bold">✓</span> <span class="k-bold">Restart the shop · 2 stages · 0s</span>
   <span class="k-fg-dim">journal: ./.korin/runs/20260115T100000Z-restart-the-shop</span></code></pre>

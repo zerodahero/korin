@@ -281,14 +281,23 @@ the report. Code: `Say`.
 
 ### Plan pane
 
-The lines under the run log while a stage runs: the stages that ended, the current stage with
-the step running now marked `▶`, and the stages to come. Each step's number sits dim at the
-right edge. It takes about a third of the
-terminal, is drawn only in a live terminal view, and is erased when the stage ends. Code:
-`Screen::set_pane`, `pane::Plan`.
+The lines under the run log in a live terminal view, above the live window. At a gate,
+`confirm`, pause or dialog, it holds what the prompt asks about. While a stage runs, it is
+the progress line. It is erased once the prompt is answered or the stage ends. Code:
+`Screen::set_pane`.
 
 - UI label: plan
 - Avoid: ghost, footer, status bar
+
+### Progress line
+
+The plan pane while a stage runs: one row with the stage, the step running now as
+`step 2 of 3`, the step to come, the step's number and the stage's time. During a poll, the
+poll's try and time bar take the place of the step to come. Parts drop on a narrow terminal,
+so it is always one row. Code: `pane::Progress`, `pane::progress_line`.
+
+- UI label: progress line
+- Avoid: status bar, spinner
 
 ### Run log
 
@@ -299,10 +308,21 @@ hangs two columns left of the stage's indent, so the command lines up with its o
 - UI label: run log
 - Avoid: transcript (the docs site's saved runs), output (a command's own stdout and stderr)
 
+### End summary
+
+The last lines of the run log: one heading, such as `✓ Release · 2 stages · 1s`, then the
+journal's path. After a skip, a failure, a retry, a cancel or a failed check, the heading
+takes the ending's color and each stage shows under it. What stopped the run and the checks
+print above the heading. Code: `Runner::heading`, `Runner::say_stages`.
+
+- UI label: none
+- Avoid: footer, report (the journal's `report.md`)
+
 ### Live window
 
-The lines above the plan pane while a command runs: its `$` line and the newest lines of its
-output. It goes once the command ends, and the command's block goes into the run log. A
+The last lines on screen while a command runs, under the plan pane: its `$` line, with the
+command's time once it passes a second, and the newest lines of its output, dim. On a short
+terminal the output gives up rows before the `$` line. It goes once the command ends, and the command's block goes into the run log. A
 secret-producing command shows only a "held" line there. Code: `Screen::set_window`.
 
 - UI label: live window
@@ -567,8 +587,11 @@ highlighted start may ask for, less the values the command line gives. Code:
 
 ### Exit tag
 
-The `· exit 22` that ends a command's block in the run log, in the color of how the command
-ended. Exit 0 gets none; its green `$` says it. Code: `log::Exit`.
+How a command ended, in the color of the ending. Exit 0 gets none; its green `$` says it. In
+a live terminal view it sits at the right edge of the `$` line, as `exit 22`, with the
+command's time once it passes a second, as `exit 22 · 3.4s`. When the `$` line has no room,
+it ends the last output line instead. An interactive command's tag, and every tag without a
+live view, takes a line of its own: `· exit 22`. Code: `log::Exit`, `Exit::status`.
 
 - UI label: none
 - Avoid: status line

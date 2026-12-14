@@ -31,8 +31,8 @@ changes nothing. Keep each `read` honest, because no gate stands before it.
 
 A guide stops for the person in three places:
 
-- **Before each stage:** `↵ continue · Y all reads · s skip · v values · f full`. Enter, Space
-  or `y` runs the stage. `Y` runs it too, and from then on a stage with no `interactive` step
+- **Before each stage:** `↵ continue · ? keys`. `?` shows every key:
+  `↵ continue · Y all reads · s skip · v values · f full`. Enter, Space or `y` runs the stage. `Y` runs it too, and from then on a stage with no `interactive` step
   runs with no pause; see [Yes to every read](../reference/gates.md#yes-to-every-read-y). `s`
   and `v` work as at a [gate](../reference/gates.md#answering-a-gate). `f` switches between
   the [compact and the full view](../reference/cli.md#compact-view). Ctrl-C cancels the run.

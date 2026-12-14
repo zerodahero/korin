@@ -21,14 +21,16 @@ scrollback:
   shows as `${KORIN_OUT}`.
 - **The `$` takes the color of how the command ended**: green for exit 0, the warning
   color for a non-zero exit that an `expect` accepted, a signal or a cancel, and red for a
-  failure or a timeout. Any ending but exit 0 also gets an exit tag, such as `· exit 22` or
-  `· exit 1 (expected)`, on the last output line, or on the `$` line when the command printed
-  nothing. Without a terminal, the tag takes a line of its own.
+  failure or a timeout. Any ending but exit 0 also gets an exit tag, such as `exit 22` or
+  `exit 1 (expected)`, at the right edge of the `$` line. A command that took a second or
+  more shows its time there too, as `exit 22 · 3.4s` or `12s`. When the `$` line has no room
+  for it, the tag goes on the last output line. Without a terminal, the tag takes a line of
+  its own, as `· exit 22`, and no time shows.
 - **`↳` notes** under a command say which expect matched, and where a long output went.
 - **Each stage opens with a banner** that says how its gate went, such as
   `━━ 2/4 Snapshot ━━━━ approved ━━`. Everything in the stage sits indented under it, except
-  each `$`, which hangs in the margin so a command stands out from its output. The stage
-  closes with `✓ stage 2 done · 2 commands · 3m40s`.
+  each `$`, which hangs in the margin so a command stands out from its output. A stage that
+  ends well needs no closing line; one that is skipped or fails says so.
 - **Captures show on one `→` line** under the command, such as `→ ready = 3  ·  wanted = 3`.
   Values you gave show the same way: `→ region = us-east-1  (asked)`.
 - **`note`, `warn` and `record` show as messages**, each line after a `▌` bar, so they never
@@ -38,16 +40,59 @@ scrollback:
   at any prompt to open a folded output in full; see [Opening an item](#opening-an-item).
 - **A poll leaves one line per try**, such as `↻ try 2 · 1s  ready = 2`, then the try that
   matched in full. See [`poll`](steps.md#poll).
-- **The run ends with a summary**: each stage, how it ended and how long it took.
+- **The run ends with a short summary**: one line, then the journal's path.
 
-In a terminal with color, the plan pane sits under the run log while a stage runs. It shows
-the stages that ended, the current stage with the step running now marked `▶`, and the
-stages to come. Its steps show without their kind, as `kubectl get nodes`, with the step's
-number dim at the right edge; a step that changes things shows `⚠` before its command. A running command shows its newest lines in a
-live window above the pane. Gates, `confirm`, pauses and dialogs show in the pane too, and
-are erased once you answer, so the run log keeps one line for each.
+A clean run ends like this:
 
-Every prompt in the pane sits in a box, so a glance finds it under the run log:
+```text
+✓ Delete merged branches · 2 stages · 1s
+  journal: ./.korin/runs/20260115T100000Z-delete-merged-branches
+```
+
+When the run went other than planned, by a skip, a failure, a retry, a cancel or a failed
+check, the line takes the ending's color and every stage shows under it, with how it ended
+and how long it took. What stopped the run, and the checks, print above that line:
+
+```text
+✗ Roll the api failed · exit 1 · 4s
+ ✓ 1/2 Build  3s
+ ✗ 2/2 Roll  failed
+  journal: ./.korin/runs/20260115T100000Z-roll-the-api
+```
+
+In a terminal with color, the bottom of the screen always shows what runs now. While a
+stage runs, a progress line sits under the run log. It shows the stage, the step running
+now, the step to come, the step's number and the stage's time. Under it, the live window
+shows the running command's `$` line, with its time once it passes a second, and the
+newest lines of its output, dim:
+
+```text
+──────────────────────────────────────────────────────────────────────────────
+ ▶ 2/4 Snapshot · step 2 of 3 · next: ⚠ aws rds wait db-cluster-snap…  2.2  0:42
+$ aws rds create-db-cluster-snapshot --db-cluster-identifier prod           12s
+  {
+    "DBClusterSnapshot": {
+```
+
+The step to come shows without its kind; one that changes things shows `⚠` before its
+command. A guide shows no step to come. On a narrow terminal the progress line drops parts
+until it fits on one row: first the step to come, then a poll's time bar, then the number,
+then the step count, then the stage's title.
+
+Gates, `confirm`, pauses and dialogs show in the plan pane, in the same place, and are
+erased once you answer, so the run log keeps one line for each.
+
+Every prompt in the pane sits in a box, so a glance finds it under the run log. Its hint
+names the answers, and `? keys` for the rest:
+
+```text
+╭──────────────────────────────────╮
+│ ? Run stage 2? [y/N · ? keys]    │
+╰──────────────────────────────────╯
+```
+
+Press `?` to see every key the prompt takes, and again to see only the answers. The choice
+holds for the rest of the run:
 
 ```text
 ╭────────────────────────────────────────────────────────────────────────────╮
@@ -55,7 +100,11 @@ Every prompt in the pane sits in a box, so a glance finds it under the run log:
 ╰────────────────────────────────────────────────────────────────────────────╯
 ```
 
-Set `icons nerd` in your [config file](config.md) to mark the pane with Nerd Font glyphs.
+When the prompt's content is taller than the terminal, the hint also names `↑↓ scroll`. A
+prompt that takes no keys beyond its answers has no `? keys`.
+
+Set `icons nerd` in your [config file](config.md) to mark the pane and the progress line
+with Nerd Font glyphs.
 
 With `--color never` or `NO_COLOR`, or when output is not a terminal, there is no pane and
 nothing is erased: korin prints every line in order, prints what a prompt asks about before
@@ -85,7 +134,7 @@ rest of the run.
 A legend says what each prefix stands for, as `<build> = ~/project/build`. It shows:
 
 - under each gate's preview, for every prefix the preview uses;
-- in the plan pane while a stage runs, for every `<name>` known so far.
+- under a `confirm` or a pause, for every prefix it uses.
 
 `~` never gets a legend line. Press `l` at a gate, a `confirm` or a pause to hide the legend,
 and again to show it. The choice holds for the rest of the run. Set `legend #false` in your
