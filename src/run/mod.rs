@@ -1454,15 +1454,21 @@ impl<'p> Runner<'p> {
         if !self.screen.borrow().live() {
             return;
         }
-        let lines = match self.progress() {
+        let lines = self.progress_lines();
+        self.screen.borrow_mut().set_pane(lines);
+    }
+
+    /// The plan pane's lines while a stage runs: the progress line, or none between stages
+    /// or on a tiny terminal.
+    fn progress_lines(&self) -> Vec<String> {
+        match self.progress() {
             Some(progress) if screen::height() >= pane::TINY => {
                 let width = self.width().saturating_sub(1).max(1);
                 let parts = pane::progress_line(&progress, width);
                 vec![self.opts.theme.progress(&parts)]
             }
             _ => Vec::new(),
-        };
-        self.screen.borrow_mut().set_pane(lines);
+        }
     }
 
     /// Shows what a prompt asks about, such as a gate's stage. In a live view it takes the
@@ -4098,11 +4104,15 @@ impl<'p> Runner<'p> {
             }
             // The live window: the `$` head, with the command's time once it passes a
             // second, then the tail.
-            let draw = |now: bool| {
+            let window = || {
                 let mut lines =
                     clocked_head(&head, shell_rows, took_since(command_started), width, theme);
                 let head_rows = lines.len();
                 lines.extend(tail.borrow().iter().cloned());
+                (lines, head_rows)
+            };
+            let draw = |now: bool| {
+                let (lines, head_rows) = window();
                 screen.borrow_mut().set_window(lines, head_rows, now);
             };
             if live && !stream {
@@ -4166,8 +4176,10 @@ impl<'p> Runner<'p> {
                     Duration::from_millis(500)
                 };
                 if live && ticked.elapsed() >= every {
-                    this.update_pane();
-                    draw(true);
+                    // Both clocks in one frame.
+                    let (lines, head_rows) = window();
+                    let pane = this.progress_lines();
+                    screen.borrow_mut().set_live(pane, lines, head_rows);
                     ticked = Instant::now();
                 }
                 screen.borrow_mut().flush_window();

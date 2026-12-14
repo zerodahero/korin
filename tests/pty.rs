@@ -3978,3 +3978,22 @@ fn a_check_shows_its_answers_and_question_mark() {
     key(&mut s, "\x03");
     let _ = s.wait();
 }
+
+#[test]
+fn a_clock_tick_redraws_in_place_in_one_synchronized_frame() {
+    let dir = setup("stage \"a\"\n  read sleep 3\n", &[]);
+    let mut s = start_with_env(dir.path(), &["run", "w.korin"], &real_time());
+    s.wait_for("Run stage 1?");
+    s.answer("y");
+    s.wait_for("  0:01");
+    let from = s.raw().len();
+    s.wait_for("  0:02");
+    let tick = s.raw()[from..].to_string();
+    // The frame goes out whole, with the cursor hidden while it draws.
+    assert!(tick.contains("\x1b[?2026h\x1b[?25l"), "{tick:?}");
+    assert!(tick.contains("\x1b[?25h\x1b[?2026l"), "{tick:?}");
+    // It writes over the old rows: no erase comes before the new text.
+    let blank_first = regex::Regex::new(r"\x1b\[\d+A\x1b\[J").unwrap();
+    assert!(!blank_first.is_match(&tick), "{tick:?}");
+    assert_eq!(s.wait(), 0, "{}", s.text());
+}
